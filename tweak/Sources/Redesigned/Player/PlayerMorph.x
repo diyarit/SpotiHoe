@@ -1,0 +1,706 @@
+// Player redesign: the player grows out of the now playing bar's card and the cover flies out of the
+// card's artwork, the way the Music app opens its player, instead of Spotify's slide up and fade.
+//
+// CompactOverlayTransition owns the player's frame, alpha, gesture and completion. Reading its
+// presented position keeps the same geometry through a pause, a reversal and a second grab.
+//
+// Skipped on a regular width (Spotify's iPad branch), with Reduce Motion on, or while the bar has no
+// card (hidden, not styled yet): Spotify's own transition then runs untouched.
+#import "Core/SGCore.h"
+#import "Shared/AnimatedArtwork/SGAlbumCovers.h"
+#import "Redesigned/Kit/SGRAnimatedCovers.h"
+#import "Shared/WireGuard/SGWGABI.h"
+#import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/NowPlayingBar/NowPlayingBar.h"
+#import "Player.h"
+#import "PlayerCoverCD.h"
+
+static const CGFloat kScreenRadiusFallback = 55;
+// Exported here so the settings row and the transition use the same preference.
+NSString *const SGRKeyPlayerMusicClose = @"spotihoe.redesign.player.musicClose";
+static BOOL sMusicCloseEnabled;
+static char kMorphOwner, kEnteredTransitions;
+static __weak UIView *sLeavingPage;
+
+void SGRPlayerMorphLeavingPage(UIView *player) { sLeavingPage = player; }
+
+static CGFloat lerp(CGFloat a, CGFloat b, CGFloat t) {
+    return a + (b - a) * t;
+}
+
+static CGRect lerpRect(CGRect a, CGRect b, CGFloat t) {
+    return CGRectMake(lerp(a.origin.x, b.origin.x, t), lerp(a.origin.y, b.origin.y, t),
+                      lerp(a.size.width, b.size.width, t), lerp(a.size.height, b.size.height, t));
+}
+
+// 0 until `from`, 1 from `to`, eased between.
+static CGFloat ramp(CGFloat from, CGFloat to, CGFloat t) {
+    CGFloat x = MIN(1, MAX(0, (t - from) / (to - from)));
+    return x * x * (3 - 2 * x);
+}
+
+static CGFloat screenRadius(void) {
+    static CGFloat radius;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        radius = kScreenRadiusFallback;
+        @try {
+            id value = [UIScreen.mainScreen valueForKey:@"_displayCornerRadius"];
+            if ([value respondsToSelector:@selector(doubleValue)] && [value doubleValue] > 0) radius = [value doubleValue];
+        } @catch (__unused NSException *e) {}
+    });
+    return radius;
+}
+
+@class SGRPlayerMorph, SGRMorphFollower;
+@interface SGRMorphRoute : NSObject
+@property (nonatomic, weak) SGRMorphFollower *visual;
+@property (nonatomic, weak) SGRPlayerMorph *morph;
+@property (nonatomic, weak) UIView *overlay;
+@property (nonatomic) BOOL leavingPage;
+@property (nonatomic, strong) UIImage *stage;
+@property (nonatomic) BOOL coverHeld;
+@property (nonatomic) BOOL closing, drag, staged;
+@property (nonatomic) BOOL retired;
+@end
+@implementation SGRMorphRoute
+@end
+
+@interface SGRPlayerMorph : NSObject
+@property (nonatomic, readonly) CGFloat restY;
+@property (nonatomic,weak) SGRMorphAttachment *attachment;
+- (void)finish;
+@end
+
+@implementation SGRPlayerMorph {
+    __weak UIView *_container, *_overlay;
+    UIView *_sheet, *_landing;
+    UIView *_miniGlass, *_fill, *_artClip;
+    CGFloat _inlineShift;
+    __weak UIView *_barStandIn;
+    CALayer *_barMask, *_previousBarMask;
+    UIImageView *_cover;
+    SGRPlayerCoverCDView *_disc;
+    CALayer *_mask, *_previousMask;
+    CATransform3D _previousContents, _placedContents;
+    BOOL _placed;
+    SGRMorphRoute *_route;
+    CGRect _card, _barArtwork;
+    CGFloat _cardRadius, _barArtworkRadius;
+    id _overlayColor; // ARC owns the layer's original CGColor even if the transition is abandoned
+    BOOL _coverHidden;
+    UIView *_dim, *_stage;
+}
+
+// Where the player's top edge rests when it has become the bar: 9.1.90's CompactOverlayTransition slides it down only
+// that far (y 727 of 874), not off the screen.
+- (CGFloat)restY {
+    return CGRectGetMinY(_card) - _inlineShift;
+}
+
+- (void)restoreBarMask {
+    if (_barMask && _barStandIn.layer.mask == _barMask) _barStandIn.layer.mask = _previousBarMask;
+    _barMask = _previousBarMask = nil;
+}
+
+- (void)placeBar:(UIView *)mini {
+    [self restoreBarMask];
+    _barStandIn = mini;
+    if (!mini || mini.superview != _container) return;
+    if (_route.closing) {
+        [_container insertSubview:mini belowSubview:_sheet];
+        _previousBarMask = mini.layer.mask;
+        _barMask = [CALayer layer];
+        mini.layer.mask = _barMask;
+        if (_landing) return;
+        _barMask.backgroundColor = UIColor.blackColor.CGColor;
+        CGRect visible = mini.bounds;
+        if (_cover) {
+            CGRect art = [mini convertRect:_barArtwork fromView:_container];
+            if (CGRectGetMidX(art) < CGRectGetMidX(visible)) {
+                visible.size.width = CGRectGetMaxX(visible) - CGRectGetMaxX(art);
+                visible.origin.x = CGRectGetMaxX(art);
+            } else visible.size.width = CGRectGetMinX(art) - CGRectGetMinX(visible);
+        }
+        _barMask.frame = visible;
+        _barMask.opacity = 0;
+    } else {
+        UIView *art = _artClip ?: _cover;
+        if (art.superview == _container) [_container insertSubview:mini belowSubview:art];
+        else [_container bringSubviewToFront:mini];
+    }
+}
+
+// Spotify's stand-in is still sliding and fading after the sheet reaches the card.
+// Keep the destination fixed underneath it, with live glass even behind the flying sleeve.
+- (void)prepareLanding {
+    UIView *glass;
+    UIView *card = SGRNowPlayingCardSource(&glass);
+    if (!card || !glass) return;
+    _landing = [[UIView alloc] initWithFrame:_card];
+    _landing.userInteractionEnabled = NO;
+    UIView *pane = SGRCopyBarGlass(glass);
+    pane.frame = _landing.bounds;
+    [_landing addSubview:pane];
+    CGRect bounds = [card convertRect:_card fromView:_container];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithBounds:bounds];
+    UIImage *content = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [card.layer renderInContext:ctx.CGContext];
+        if (self->_cover) CGContextClearRect(ctx.CGContext, [card convertRect:self->_barArtwork fromView:self->_container]);
+    }];
+    UIImageView *controls = [[UIImageView alloc] initWithImage:content];
+    controls.frame = _landing.bounds;
+    [_landing addSubview:controls];
+    [_container insertSubview:_landing belowSubview:_sheet];
+}
+
+- (void)synchronizeStandIns:(id)transition bar:(UIView *)mini {
+    if (mini != _barStandIn) [self placeBar:mini];
+    SGRSyncCompactStandIns(transition,YES,_miniGlass != nil);
+}
+
+- (instancetype)initWithContainer:(UIView *)container overlay:(UIView *)overlay bar:(UIView *)bar route:(SGRMorphRoute *)route {
+    CGFloat radius = 0;
+    CGRect card = SGRNowPlayingCardFrameIn(container, &radius);
+    if (CGRectIsNull(card) || CGRectIsEmpty(card)) return nil;
+    if (!(self = [super init])) return nil;
+    _route = route;
+    route.morph = self;
+    // Only the snapshot needs a still during an interactive close. The live bar can resume
+    // playback while the user holds the player halfway down.
+    if (!route.drag) [SGRExtraCovers() claim:self active:YES];
+    _container = container;
+    _overlay = overlay;
+    _card = card;
+    _cardRadius = radius;
+    _barArtwork = SGRNowPlayingArtworkFrameIn(container, &_barArtworkRadius);
+
+    _sheet = [[UIView alloc] initWithFrame:card];
+    _sheet.userInteractionEnabled = NO;
+    _sheet.backgroundColor = SGRPlayerBackdropShowing() ? UIColor.blackColor : SGRPlayerField().fieldColor ?: UIColor.blackColor;
+    _sheet.layer.cornerCurve = kCACornerCurveContinuous;
+    _sheet.clipsToBounds = YES;
+    UIView *source = SGRInlineGlassSource(&_inlineShift);
+    if (source) {
+        _sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        _fill = [UIView new];
+        _fill.backgroundColor = _sheet.backgroundColor;
+        _sheet.backgroundColor = UIColor.clearColor;
+        _miniGlass = SGRCopyBarGlass(source);
+        if (!route.closing) [_sheet addSubview:_miniGlass];
+        [_sheet addSubview:_fill];
+        _artClip = [[UIView alloc] initWithFrame:card];
+        _artClip.bounds = card;
+        _artClip.userInteractionEnabled = NO;
+        _artClip.clipsToBounds = YES;
+        _artClip.layer.cornerCurve = kCACornerCurveContinuous;
+        _artClip.layer.cornerRadius = radius;
+        [container addSubview:_artClip];
+    }
+    [container insertSubview:_sheet belowSubview:overlay];
+    if (route.closing) {
+        _dim = [[UIView alloc] initWithFrame:container.bounds];
+        _dim.backgroundColor = UIColor.blackColor;
+        _dim.userInteractionEnabled = NO;
+        [container insertSubview:_dim belowSubview:_sheet];
+        if (_miniGlass) [container insertSubview:_miniGlass belowSubview:_sheet];
+    }
+
+    UIImage *artwork = SGRNowPlayingArtwork(NULL, NULL);
+    if (artwork && !CGRectIsNull(_barArtwork)) {
+        _cover = [UIImageView new];
+        SGAlbumCoverMarkOwnedImageView(_cover);
+        _cover.image = artwork;
+        _cover.userInteractionEnabled = NO;
+        _cover.contentMode = UIViewContentModeScaleAspectFill;
+        _cover.clipsToBounds = YES;
+        _cover.layer.cornerCurve = kCACornerCurveContinuous;
+        [(_artClip ?: container) addSubview:_cover];
+        if (_artClip) [container bringSubviewToFront:_artClip];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshFlyingCover) name:SGRNowPlayingArtworkDidChangeNotification object:nil];
+    }
+    if (route.closing && !SGBelowiOS26()) [self prepareLanding];
+    [self placeBar:bar];
+
+    _mask = [CALayer layer];
+    if (route.closing) {
+        // The animated overlay is a clock, not a second moving face.
+        _stage = [[UIImageView alloc] initWithImage:route.stage];
+        [_sheet addSubview:_stage];
+        if (_cover && route.coverHeld) {
+            _coverHidden = YES;
+            route.coverHeld = NO;
+        }
+        CAGradientLayer *edge = [CAGradientLayer layer];
+        edge.colors = @[(__bridge id)UIColor.blackColor.CGColor, (__bridge id)UIColor.clearColor.CGColor];
+        _stage.layer.mask = edge;
+    } else {
+        _mask.backgroundColor = UIColor.blackColor.CGColor;
+        _mask.cornerCurve = kCACornerCurveContinuous;
+        _overlayColor = (__bridge id)overlay.layer.backgroundColor;
+        overlay.layer.backgroundColor = NULL;
+        _previousContents = overlay.layer.sublayerTransform;
+    }
+    _previousMask = overlay.layer.mask;
+    overlay.layer.mask = _mask;
+
+    static NSUInteger logged;
+    if (logged++ < 3) SGLog(@"player morph: card %@ r=%.0f, artwork %@, cover %@, screen r=%.0f", NSStringFromCGRect(card), radius,
+                            NSStringFromCGRect(_barArtwork), _cover ? @"flown" : @"not flown", screenRadius());
+    return self;
+}
+
+- (void)refreshFlyingCover {
+    _cover.image = SGRNowPlayingArtwork(NULL, NULL);
+    _disc.artwork = _cover.image;
+}
+
+- (void)prepareDisc:(CGRect)frame phase:(CFTimeInterval)phase {
+    if (CGRectIsNull(frame) || CGRectIsEmpty(frame) || _route.leavingPage || SGRPlayerCoverHidden()) {
+        [_disc removeFromSuperview];
+        _disc = nil;
+        return;
+    }
+    if (!_disc) {
+        _disc = [SGRPlayerCoverCDView new];
+        _disc.playbackVisible = NO;
+        _disc.artwork = _cover.image;
+        _disc.rotationPhase = phase;
+        [_cover.superview insertSubview:_disc belowSubview:_cover];
+    }
+    if (!CGSizeEqualToSize(_disc.bounds.size, frame.size)) {
+        [UIView performWithoutAnimation:^{
+            self->_disc.bounds = (CGRect){CGPointZero, frame.size};
+            [self->_disc layoutIfNeeded];
+        }];
+    }
+}
+
+- (void)placeDiscFromBar:(CGRect)bar to:(CGRect)target progress:(CGFloat)t alpha:(CGFloat)alpha {
+    if (!_disc) return;
+    CGFloat diameter = MIN(bar.size.width, bar.size.height) * 0.90;
+    CGFloat scale = lerp(diameter, target.size.width, t) / _disc.bounds.size.width;
+    _disc.transform = CGAffineTransformMakeScale(scale, scale);
+    _disc.center = CGPointMake(lerp(CGRectGetMidX(bar), CGRectGetMidX(target), t),
+                               lerp(CGRectGetMidY(bar), CGRectGetMidY(target), t));
+    _disc.alpha = SGRPlayerCoverHidden() ? 0 : alpha;
+}
+
+- (void)placeInlineGlass:(CGRect)sheet radius:(CGFloat)radius progress:(CGFloat)t {
+    _miniGlass.frame = _route.closing ? sheet : _sheet.bounds;
+    SGShapeGlass(_miniGlass,radius,NO);
+    _miniGlass.alpha = 1-ramp(.20,.65,t);
+    _fill.frame = _sheet.bounds;
+    _fill.alpha = _route.closing ? ramp(0,.16,t) : ramp(.12,.55,t);
+    if (!_route.closing) _sheet.alpha = 1;
+    // Keep container coordinates for both the CD and the sleeve inside the moving clip.
+    _artClip.frame = sheet;
+    _artClip.bounds = sheet;
+    _artClip.layer.cornerRadius = radius;
+}
+
+- (void)apply:(CGFloat)t {
+    UIView *container = _container, *overlay = _overlay;
+    if (!container || !overlay) return;
+    t = MIN(1, MAX(0, t));
+    // The model frame is already at the end. Before the first drawn frame the player is at the bar and transparent.
+    CALayer *drawn = overlay.layer.presentationLayer;
+    CGPoint origin = drawn ? drawn.frame.origin : CGPointMake(overlay.frame.origin.x, _route.closing ? 0 : self.restY);
+    CGFloat opacity = drawn ? drawn.opacity : 0;
+    CGRect full = container.bounds;
+    // Track the finger directly through halfway, then ease the remaining distance to zero
+    // velocity at the thumbnail. The same curve runs backwards on cancellation.
+    if (_route.closing && t < .5) {
+        CGFloat remaining = t / .5;
+        t *= remaining * (2 - remaining);
+    }
+    CGRect sheet = lerpRect(_card, full, t);
+    if (_route.staged) {
+        CGFloat sides = ramp(0, .75, t);
+        sheet.origin.x = lerp(_card.origin.x, full.origin.x, sides);
+        sheet.size.width = lerp(_card.size.width, full.size.width, sides);
+    }
+    CGFloat radius = lerp(_cardRadius, screenRadius(), t);
+    CGFloat scale = full.size.width > 0 ? sheet.size.width / full.size.width : 1;
+    CGSize size = overlay.bounds.size;
+    CGPoint middle = CGPointMake(size.width / 2, size.height / 2);
+    CGPoint target = CGPointMake(sheet.origin.x - origin.x, sheet.origin.y - origin.y);
+    // A point q of the player lands at middle + scale * (q - middle) + shift; the top left at target.
+    CGPoint shift = CGPointMake(target.x - middle.x + scale * middle.x, target.y - middle.y + scale * middle.y);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [UIView performWithoutAnimation:^{
+        if (!self->_route.closing) overlay.layer.sublayerTransform = CATransform3DIdentity;
+        CFTimeInterval discPhase = 0;
+        CGRect disc = SGRPlayerCoverCDFrameIn(overlay, &discPhase);
+        CGRect coverInPlayer = SGRPlayerCoverFrameIn(overlay);
+
+        self->_sheet.frame = sheet;
+        self->_sheet.layer.cornerRadius = radius;
+        if (self->_route.closing) {
+            self->_stage.frame = CGRectMake(0, 0, sheet.size.width, size.height * scale);
+            CAGradientLayer *edge = (CAGradientLayer *)self->_stage.layer.mask;
+            edge.frame = self->_sheet.bounds;
+            edge.startPoint = CGPointMake(.5, 1 - .35 * ramp(0,.25,1-t));
+            edge.endPoint = CGPointMake(.5, 1.05);
+            self->_stage.alpha = self->_route.leavingPage ? ramp(.2,.85,t) : ramp(.35,.85,t) * t;
+            self->_dim.alpha = .25 * t;
+            self->_sheet.alpha = ramp(0,.025,t);
+            if (!self->_landing) self->_barMask.opacity = 1 - (self->_fill ? ramp(0,.16,t) : self->_sheet.alpha);
+        } else {
+            self->_placedContents = CATransform3DScale(CATransform3DMakeTranslation(shift.x, shift.y, 0), scale, scale, 1);
+            overlay.layer.sublayerTransform = self->_placedContents;
+            self->_placed = YES;
+            self->_mask.frame = CGRectMake(target.x, target.y, sheet.size.width, sheet.size.height);
+            self->_mask.cornerRadius = radius;
+            self->_sheet.alpha = opacity;
+        }
+        if (self->_miniGlass) [self placeInlineGlass:sheet radius:radius progress:t];
+
+        if (self->_cover) {
+            // Worked out relative to the sheet, so the cover stays on it the whole way rather than
+            // heading for where the player's cover is while that is still below the screen.
+            CGRect from = CGRectOffset(self->_barArtwork, -self->_card.origin.x, -self->_card.origin.y);
+            [self prepareDisc:CGRectIsNull(coverInPlayer) ? CGRectNull : disc phase:discPhase];
+            if (self->_disc) {
+                CGRect to = CGRectApplyAffineTransform(disc, CGAffineTransformMakeScale(scale, scale));
+                [self placeDiscFromBar:CGRectOffset(from, sheet.origin.x, sheet.origin.y)
+                                    to:CGRectOffset(to, sheet.origin.x, sheet.origin.y) progress:t alpha:ramp(0.05, 0.35, t)];
+            }
+            // The player's cover is held hidden from the first frame, laid out or not: the first open lays it out
+            // between two frames of the morph, and it is hidden in that layout pass (PlayerArtwork.x).
+            if (!self->_coverHidden) {
+                SGRPlayerSetCoverHidden(YES);
+                self->_coverHidden = YES;
+            }
+            if (CGRectIsNull(coverInPlayer)) {
+                self->_cover.hidden = YES;
+            } else {
+                CGRect to = CGRectApplyAffineTransform(coverInPlayer, CGAffineTransformMakeScale(scale, scale));
+                self->_cover.hidden = NO;
+                self->_cover.frame = CGRectOffset(lerpRect(from, to, t), sheet.origin.x, sheet.origin.y);
+                // The cover's corners are drawn under its paused shrink too.
+                self->_cover.layer.cornerRadius = lerp(self->_barArtworkRadius, SGRRadiusArtwork * SGRPlayerCoverScale() * scale, t);
+                // Over a clip or lyric stage the player's cover is hidden: the flown one fades out on the
+                // way there instead of landing on an empty slot.
+                self->_cover.alpha = self->_route.leavingPage ? 1 - ramp(.1,.45,t) : SGRPlayerCoverHidden() ? 1 - ramp(0.6, 1, t) : 1;
+            }
+        }
+    }];
+    [CATransaction commit];
+}
+
+- (void)finish {
+    if (_route.retired) return;
+    _route.retired = YES;
+    self.attachment.retired = nil;
+    [self.attachment removeFromSuperview];
+    self.attachment = nil;
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    UIView *overlay = _overlay;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_dim removeFromSuperview];
+    if (_placed && CATransform3DEqualToTransform(overlay.layer.sublayerTransform, _placedContents))
+        overlay.layer.sublayerTransform = _previousContents;
+    if (overlay.layer.mask == _mask) overlay.layer.mask = _previousMask;
+    if (!_route.closing && !overlay.layer.backgroundColor) overlay.layer.backgroundColor = (__bridge CGColorRef)_overlayColor;
+    _overlayColor = nil;
+    [self restoreBarMask];
+    [_sheet removeFromSuperview];
+    [_landing removeFromSuperview];
+    [_miniGlass removeFromSuperview];
+    [_artClip removeFromSuperview];
+    if (SGBelowiOS26()) SGRRetireBarStandIn(_barStandIn);
+    if (_miniGlass) SGRRestoreInlineGlass();
+    [_disc removeFromSuperview];
+    _disc = nil;
+    [_cover removeFromSuperview];
+    _sheet = nil;
+    _mask = _previousMask = nil;
+    [CATransaction commit];
+    if (_coverHidden) SGRPlayerSetCoverHidden(NO);
+    _coverHidden = NO;
+    _cover = nil;
+    if (!_route.drag) [SGRExtraCovers() claim:self active:NO];
+}
+
+@end
+
+#pragma mark - Compact overlay transition
+
+// 9.1.90 presents the player with MainUI_TabBarUIImpl.CompactOverlayTransition, a UIKit animator that moves the
+// player up from below the screen (animateTransition:, and startInteractiveTransition: for a drag) with its own
+// stand-ins (npbSnapshotView, tabBarSnapshotView; BarTransition.x). A display link reads how far up Spotify's animation
+// has the player and morphs to match. The close lives until its animator finishes or stops. The opening
+// follower also watches for the end of motion because an interactive open can leave animation keys behind.
+static const CFTimeInterval kGiveUp = 0.9;   // ticking with no move this long; UIKit's whole presentation runs about 0.5 s
+static const float kCloseSpeed = 1.5;         // how much faster than Spotify's a close it runs on its own plays
+static const CGFloat kDepartedProgress = 0.05; // the player has left the bar once this far up
+static const CGFloat kAtRestPt = 1.5;          // the player is back at the bar within this of its rest
+
+@interface SGRMorphFollower : NSObject
+@property (nonatomic, strong) SGRPlayerMorph *morph;
+@property (nonatomic, weak) UIView *container, *overlay;
+@property (nonatomic, weak) id<UIViewControllerContextTransitioning> context;
+@property (nonatomic, strong) CADisplayLink *link;
+@property (nonatomic) NSInteger still;
+@property (nonatomic) CGFloat lastY;
+@property (nonatomic) CFTimeInterval settledSince;   // when it last moved or was driven by a finger, or began
+@property (nonatomic) CFTimeInterval lastTick;
+@property (nonatomic) BOOL sped;                     // the container's layer runs at kCloseSpeed until let go
+@property (nonatomic) BOOL departed;                 // the player has been seen away from the bar
+@property (nonatomic,weak) UIViewPropertyAnimator *animator;
+@property (nonatomic) BOOL closing;
+- (void)finish;
+@end
+
+// The container's clock runs at `speed` from now on, continuing from where its animations are.
+static void runAtSpeed(CALayer *layer, float speed) {
+    CFTimeInterval now = CACurrentMediaTime(), local = [layer convertTime:now fromLayer:nil];
+    layer.speed = speed;
+    layer.beginTime = layer.superlayer ? [layer.superlayer convertTime:now fromLayer:nil] : now;
+    layer.timeOffset = local;
+}
+
+@implementation SGRMorphFollower
+- (void)tick:(CADisplayLink *)link {
+    if (!self.link) return;
+    UIView *container = self.container, *overlay = self.overlay;
+    if (!container || !overlay || !overlay.window || ((self.closing || self.animator) && self.animator.state != UIViewAnimatingStateActive)) {
+        [self finish];
+        return;
+    }
+    CALayer *drawn = overlay.layer.presentationLayer;
+    CGFloat rest = self.morph.restY > 0 ? self.morph.restY : container.bounds.size.height;
+    // An open's first frame has no presentation layer yet and its model already holds the end; Spotify starts it at the bar.
+    CGFloat y = drawn ? drawn.frame.origin.y : self.closing ? 0 : rest;
+    CGFloat t = rest > 0 ? MIN(1, MAX(0, 1 - y / rest)) : 1;
+    [self.morph apply:t];
+    if (self.closing) return;
+    BOOL interactive = self.context.isInteractive;
+    BOOL moved = fabs(y - self.lastY) > 0.5;
+    // A cancelled interactive open can leave a completed UIKit animation key on the player after it is back at the bar,
+    // which is not motion. Only once the player has left the bar: an open's first frames sit there too, easing out.
+    if (t > kDepartedProgress) self.departed = YES;
+    BOOL atRest = self.departed && !interactive && fabs(y - rest) < kAtRestPt;
+    BOOL moving = moved || interactive || (!atRest && overlay.layer.animationKeys.count > 0);
+    self.lastY = y;
+    self.still = moving ? 0 : self.still + 1;
+    // Let go once still, or kGiveUp after it last moved whatever the layer holds: a mask and a transform left on the player
+    // would keep its glass buttons from drawing. Counted from the last move and over ticks only, so a stall of the main
+    // thread before the slide (a cold open's first layout) does not use it up.
+    CFTimeInterval now = CACurrentMediaTime();
+    if (interactive || moved || !self.settledSince || now - self.lastTick > kGiveUp / 4) self.settledSince = now;
+    self.lastTick = now;
+    if (self.still >= 3 || now - self.settledSince > kGiveUp) [self finish];
+}
+- (void)finish {
+    if (!self.link) return;
+    [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationWillResignActiveNotification object:nil];
+    static NSUInteger logged;
+    if (logged++ < 3) SGLog(@"player morph: released %@", self.closing ? @"close" : @"follower");
+    [self.link invalidate];
+    self.link = nil;
+    // Back to 1 from where its animations are, so a close Spotify has not finished does not jump back.
+    if (self.sped) runAtSpeed(self.container.layer, 1);
+    [self.morph finish];
+    self.morph = nil;
+}
+@end
+
+@interface SGStoredField : NSObject
++ (BOOL)supportsField:(NSString *)name on:(id)object ofClass:(Class)cls;
++ (id)field:(NSString *)name on:(id)object ofClass:(Class)cls;
+@end
+
+static UIView *ivarOf(id object, const char *name) {
+    return [SGStoredField field:@(name) on:object ofClass:UIView.class];
+}
+
+static void retireWithOverlay(SGRPlayerMorph *morph, UIView *overlay, SGRMorphFollower *visual, UIViewPropertyAnimator *animator) {
+    SGRMorphAttachment *attachment = [SGRMorphAttachment new];
+    [overlay addSubview:attachment];
+    // stopAnimation:YES discards the animator's completion before returning. The overlay owns the visual until retirement.
+    attachment.retired = ^{ [visual finish]; };
+    [attachment retireOnStop:animator];
+    morph.attachment = attachment;
+}
+
+static BOOL hasSnapshotFields(id transition) {
+    return [SGStoredField supportsField:@"npbSnapshotView" on:transition ofClass:UIView.class] &&
+           [SGStoredField supportsField:@"tabBarSnapshotView" on:transition ofClass:UIView.class];
+}
+
+// A tap can commit the overlay's transparent endpoint inside Spotify's setup. Capture
+// the controls before starting it, without the sleeve. A page has already been put away
+// in the model, so preserve the last displayed window instead.
+static UIView *captureStage(SGRMorphRoute *route) {
+    UIView *overlay = route.overlay;
+    UIView *presented = nil;
+    route.leavingPage |= SGRPlayerCoverHidden();
+    UIView *source = route.leavingPage ? overlay.window : overlay;
+    CGRect bounds = source.bounds;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithBounds:bounds];
+    UIImage *(^capture)(BOOL) = ^UIImage *(BOOL updates) {
+        __block BOOL drawn;
+        UIImage *frame = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            drawn = [source drawViewHierarchyInRect:bounds afterScreenUpdates:updates];
+        }];
+        return drawn ? frame : nil;
+    };
+    if (!route.leavingPage && SGRNowPlayingArtwork(NULL,NULL) && !CGRectIsNull(SGRNowPlayingArtworkFrameIn(overlay,NULL))) {
+        // Drawing with updates commits the hidden sleeve before the flyer exists.
+        // Keep the displayed player above, but outside, the captured hierarchy.
+        UIImage *current = capture(YES);
+        if (!current) return nil;
+        presented = [[UIImageView alloc] initWithImage:current];
+        presented.frame = overlay.frame;
+        [overlay.superview insertSubview:presented aboveSubview:overlay];
+        SGRPlayerSetCoverHidden(YES);
+        route.coverHeld = YES;
+    }
+    route.stage = capture(!route.leavingPage);
+    return presented;
+}
+
+static void followTransition(id transition, id<UIViewControllerContextTransitioning> context, SGRMorphRoute *route) {
+    if (SGRReduceMotion() || !context || !hasSnapshotFields(transition)) return;
+    UIView *container = context.containerView;
+    if (container.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular) return;
+    UIViewController *to = [context viewControllerForKey:UITransitionContextToViewControllerKey];
+    UIView *overlay = to.isBeingPresented ? [context viewForKey:UITransitionContextToViewKey] : [context viewForKey:UITransitionContextFromViewKey];
+    if (!overlay || overlay.superview != container || !overlay.window) return;
+    UIViewPropertyAnimator *animator = [SGStoredField field:@"animator" on:transition ofClass:UIViewPropertyAnimator.class];
+    if (route.closing && (!animator || ivarOf(transition, "overlayView") != overlay)) {
+        if (route.drag) return;
+        route.closing = route.staged = NO;
+    }
+    if (route.closing && !route.stage) return;
+    SGRPlayerMorph *morph = [[SGRPlayerMorph alloc] initWithContainer:container overlay:overlay bar:ivarOf(transition, "npbSnapshotView") route:route];
+    if (!morph) return;
+    if (!SGBelowiOS26()) SGRDropTabStandIn(ivarOf(transition, "tabBarSnapshotView"));
+    SGRMorphFollower *follower = [SGRMorphFollower new];
+    follower.morph = morph;
+    follower.container = container;
+    follower.overlay = overlay;
+    follower.context = context;
+    follower.lastY = CGFLOAT_MAX;
+    follower.closing = route.closing;
+    if (!to.isBeingPresented && !route.closing) {
+        runAtSpeed(container.layer, kCloseSpeed);
+        follower.sped = YES;
+    }
+    follower.link = [CADisplayLink displayLinkWithTarget:follower selector:@selector(tick:)];
+    if (SGBelowiOS26() || route.closing) {
+        follower.animator = animator;
+        retireWithOverlay(morph,overlay,follower,follower.animator);
+        __weak typeof(follower) weak = follower;
+        [follower.animator addCompletion:^(UIViewAnimatingPosition position) { [weak finish]; }];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:follower selector:@selector(finish)
+                                               name:UIApplicationWillResignActiveNotification object:nil];
+    follower.link.preferredFrameRateRange = CAFrameRateRangeMake(80, 120, 120);
+    [follower.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    route.visual = follower;
+    [follower tick:follower.link];
+    static NSUInteger logged;
+    if (logged++ < 3) SGLog(@"player morph: follows CompactOverlayTransition (%@)", to.isBeingPresented ? @"open" : @"close");
+}
+
+static void syncRoute(SGRMorphRoute *route,id transition) {
+    if (!SGBelowiOS26() && !route.drag) return;
+    UIView *overlay = route.overlay;
+    if (overlay && objc_getAssociatedObject(overlay,&kMorphOwner) != route) return;
+    if (route.retired) {
+        if (SGBelowiOS26()) SGRRetireBarStandIn(ivarOf(transition,"npbSnapshotView"));
+        SGRDropTabStandIn(ivarOf(transition,"tabBarSnapshotView"));
+        return;
+    }
+    if (!overlay) return;
+    SGRPlayerMorph *morph = route.morph;
+    if (morph) [morph synchronizeStandIns:transition bar:ivarOf(transition,"npbSnapshotView")];
+    else SGRSyncCompactStandIns(transition,NO,NO);
+}
+
+static void compactTransition(id transition, id<UIViewControllerContextTransitioning> context, BOOL interactive, void (^original)(void)) {
+    if (!context) { original(); return; }
+    // Re-entry is Spotify continuing the same transition, not another snapshot or visual owner.
+    NSMapTable *entered = objc_getAssociatedObject(context, &kEnteredTransitions);
+    SGRMorphRoute *existing = [entered objectForKey:transition];
+    if (existing) {
+        original();
+        syncRoute(existing,transition);
+        return;
+    }
+    if (!entered) {
+        entered = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+        objc_setAssociatedObject(context, &kEnteredTransitions, entered, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    BOOL opening = [context viewControllerForKey:UITransitionContextToViewControllerKey].isBeingPresented;
+    UIView *overlay = [context viewForKey:opening ? UITransitionContextToViewKey : UITransitionContextFromViewKey];
+    SGRMorphRoute *previous = objc_getAssociatedObject(overlay, &kMorphOwner);
+    [previous.visual finish];
+    SGRMorphRoute *route = [SGRMorphRoute new];
+    route.overlay = overlay;
+    [entered setObject:route forKey:transition];
+    if (overlay) objc_setAssociatedObject(overlay, &kMorphOwner, route, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    route.closing = !opening;
+    route.drag = !opening && interactive;
+    route.staged = !opening && !interactive && sMusicCloseEnabled;
+    route.leavingPage = !opening && [sLeavingPage isDescendantOfView:overlay];
+    sLeavingPage = nil;
+    NSObject *setup = [NSObject new];
+    UIView *presented = nil;
+    [SGRExtraCovers() claim:setup active:YES];
+    @try {
+        if (route.closing && !SGRReduceMotion() && overlay.window && !CGRectIsEmpty(overlay.bounds) &&
+            context.containerView.traitCollection.horizontalSizeClass != UIUserInterfaceSizeClassRegular &&
+            hasSnapshotFields(transition) && [SGStoredField supportsField:@"overlayView" on:transition ofClass:UIView.class])
+            presented = captureStage(route);
+        original();
+        if (objc_getAssociatedObject(overlay, &kMorphOwner) == route) {
+            followTransition(transition, context, route);
+            syncRoute(route,transition);
+        }
+    } @finally {
+        [presented removeFromSuperview];
+        route.stage = nil;
+        if (route.coverHeld) SGRPlayerSetCoverHidden(NO);
+        [SGRExtraCovers() claim:setup active:NO];
+    }
+}
+
+%group SGRCompactMorph
+%hook _TtC19MainUI_TabBarUIImpl24CompactOverlayTransition
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
+    compactTransition(self, context, context.isInteractive, ^{
+        %orig;
+    });
+}
+- (void)startInteractiveTransition:(id<UIViewControllerContextTransitioning>)context {
+    compactTransition(self, context, YES, ^{
+        %orig;
+    });
+}
+%end
+
+%end
+
+BOOL SGRCompactMorphSupported(Class compact) {
+    return SGWGMethodMatches(class_getInstanceMethod(compact, @selector(animateTransition:)), "v", @[@"@"]) &&
+        SGWGMethodMatches(class_getInstanceMethod(compact, @selector(startInteractiveTransition:)), "v", @[@"@"]) &&
+        SGWGMethodMatches(class_getInstanceMethod(compact, @selector(transitionDuration:)), "d", @[@"@"]);
+}
+%ctor {
+    if (!SGRedesignedUI()) return;
+    Class compact = NSClassFromString(@"_TtC19MainUI_TabBarUIImpl24CompactOverlayTransition");
+    BOOL supported = SGRCompactMorphSupported(compact);
+    sMusicCloseEnabled = supported && SGHidden(SGRKeyPlayerMusicClose);
+    if (supported) {
+        %init(SGRCompactMorph);
+    } else {
+        SGLog(@"player morph: compact animator API unavailable");
+    }
+}

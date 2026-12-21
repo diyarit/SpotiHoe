@@ -1,0 +1,22 @@
+// Flags: Spotify's remote-config flags. Flags.x forces an override into the configuration
+// provider; flags.plist is the table of every flag, generated from the IPA by
+// scripts/extract-flags.py; FlagsPage.m is the searchable All flags page and FlagPages.m the Labs
+// page. Flags that change a part of the app sit on that part's own page.
+#import <UIKit/UIKit.h>
+
+#define SGKeyAIBadges @"spotihoe.aiBadges"
+#define SGKeyLikelyAIBadges @"spotihoe.likelyAIBadges"
+#define SGKeyShowCacheLimit @"spotihoe.showCacheLimit"
+
+typedef NS_ENUM(NSInteger, SGFlagType) { SGFlagUnknown, SGFlagBool, SGFlagInt, SGFlagEnum };
+typedef struct { const char *key; SGFlagType type; long value, lower, upper; } SGFlagDef;
+typedef struct {
+    const SGFlagDef *entries;
+    NSUInteger count;
+} SGFlagCatalog;
+SGFlagCatalog SGGetFlagCatalog(void);
+
+UIViewController *SGAllFlagsPage(void);
+UIViewController *SGLabsPage(void);
+@class SGModSection;
+SGModSection *SGDJLabsSection(void);

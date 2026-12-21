@@ -1,0 +1,82 @@
+# Text scripts/check-strings.py lets through untranslated: names that read the same in every language.
+# One per line, either the text alone (allowed anywhere) or a source file under tweak/Sources, a tab, then the text.
+GitHub
+Spotify
+SpotiHoe
+App/About/Licenses.m	Vitrine
+App/About/Licenses.m	spoti.pw
+WDL
+EeveeSpotify
+AutoEq
+Shared/Lossless/LosslessDownload.x	Batch download running
+Shared/Lossless/LosslessDownload.x	Cancel
+Shared/Lossless/LosslessDownload.x	Cancel batch download
+Shared/Lossless/LosslessDownload.x	Dismiss
+Shared/Lossless/LosslessDownload.x	Download lossless
+Shared/Lossless/LosslessDownload.x	Download this track
+Shared/Lossless/LosslessDownload.x	Lossless
+Shared/Lossless/LosslessDownload.x	OK
+Shared/Lossless/LosslessDownload.x	Open Downloads
+Shared/Lossless/LosslessDownload.x	Play the song first: the download takes the track that is playing.
+Shared/Lossless/SLBatchDownloader.m	No eligible Spotify tracks found in queue.
+Shared/Lossless/SLBatchDownloader.m	OK
+Shared/Lossless/SLBatchDownloader.m	Open Downloads
+Shared/Lossless/SLBatchDownloader.m	Skipped Tracks
+Shared/Lossless/SLDownloadToast.m	Cancel download
+Shared/Lossless/SLDownloadToast.m	Finishing…
+Shared/Lossless/SLDownloadToast.m	Searching Soulseek…
+Shared/Lossless/SLDownloadsPage.m	Delete
+Shared/Lossless/SLDownloadsPage.m	Downloads
+Shared/Lossless/SLDownloadsPage.m	More
+Shared/Lossless/SLDownloadsPage.m	No downloads yet
+Shared/Lossless/SLDownloadsPage.m	OK
+Shared/Lossless/SLDownloadsPage.m	Overwrite Official Song
+Shared/Lossless/SLDownloadsPage.m	Play
+Shared/Lossless/SLDownloadsPage.m	Play a song and tap Download lossless in its ⋯ menu.
+Shared/Lossless/SLDownloadsPage.m	Search Soulseek for a song or album
+Shared/Lossless/SLDownloadsPage.m	Searching Soulseek…
+Shared/Lossless/SLDownloadsPage.m	Set up a Soulseek account first.
+Shared/Lossless/SLDownloadsPage.m	Soulseek
+Shared/Lossless/SLSoulseekAccountPage.m	Could not connect to server.slsknet.org:2242.
+Shared/Lossless/SLSoulseekAccountPage.m	Could not resolve the Soulseek server. Check your network.
+Shared/Lossless/SLSoulseekAccountPage.m	Could not send the login request.
+Shared/Lossless/SLSoulseekAccountPage.m	Forget saved credentials
+Shared/Lossless/SLSoulseekAccountPage.m	Incomplete response from Soulseek.
+Shared/Lossless/SLSoulseekAccountPage.m	Invalid response from Soulseek.
+Shared/Lossless/SLSoulseekAccountPage.m	No login response received from Soulseek.
+Shared/Lossless/SLSoulseekAccountPage.m	Server: server.slsknet.org · TCP 2242
+Shared/Lossless/SLSoulseekAccountPage.m	Soulseek
+Shared/Lossless/SLSoulseekAccountPage.m	Unexpected response from Soulseek.
+Shared/Lossless/SLDownloadsPage.m	Couldn't delete file
+Shared/Lossless/SLSoulseekAccountPage.m	Your password is saved in the iOS Keychain only after a successful login. Downloads use this account: Download lossless in a song's ⋯ menu searches Soulseek with it.
+Shared/StatsFM/StatsFMPage.m	Account
+Shared/StatsFM/StatsFMPage.m	Cancel
+Shared/StatsFM/StatsFMPage.m	Connect
+Shared/StatsFM/StatsFMPage.m	Disconnect
+Shared/StatsFM/StatsFMPage.m	Enter the username from your stats.fm profile. SpotiHoe only reads public profiles: make yours public in stats.fm's privacy settings first.
+Shared/StatsFM/StatsFMPage.m	Library
+Shared/StatsFM/StatsFMPage.m	Listening
+Shared/StatsFM/StatsFMPage.m	Listening history
+Shared/StatsFM/StatsFMPage.m	Listening time
+Shared/StatsFM/StatsFMPage.m	Loading stats.fm's totals and tops…
+Shared/StatsFM/StatsFMPage.m	Loading the newest 50 plays from stats.fm…
+Shared/StatsFM/StatsFMPage.m	Newest first. A play appears after stats.fm has imported or synced it; stats.fm can lag behind Spotify.
+Shared/StatsFM/StatsFMPage.m	No recent plays
+Shared/StatsFM/StatsFMPage.m	Nothing in this period
+Shared/StatsFM/StatsFMPage.m	Now Playing
+Shared/StatsFM/StatsFMPage.m	OK
+Shared/StatsFM/StatsFMPage.m	On the full player's cover, when stats.fm has the track
+Shared/StatsFM/StatsFMPage.m	Plays
+Shared/StatsFM/StatsFMPage.m	Removes the username from this phone
+Shared/StatsFM/StatsFMPage.m	Show play count
+Shared/StatsFM/StatsFMPage.m	Stats.fm only counts plays it has imported or synced, so its totals can be lower than SpotiHoe's Listening stats. Top lists show the first 10; history shows the newest 50 plays.
+Shared/StatsFM/StatsFMPage.m	The newest 50 plays from stats.fm
+Shared/StatsFM/StatsFMPage.m	The newest 50 plays stats.fm has for your account.
+Shared/StatsFM/StatsFMPage.m	The username of your public profile
+Shared/StatsFM/StatsFMPage.m	These are stats.fm's own counts for your account, not SpotiHoe's local play log.
+Shared/StatsFM/StatsFMPage.m	Top artists
+Shared/StatsFM/StatsFMPage.m	Top tracks
+Shared/StatsFM/StatsFMPage.m	Totals, top tracks and top artists
+Shared/StatsFM/StatsFMPage.m	Your stats.fm listening totals, top tracks and artists, recent history, and the playing track's play count on the player.
+Shared/StatsFM/StatsFMPage.m	stats.fm account
+Shared/StatsFM/StatsFMPage.m	stats.fm must have a public profile. Its counts can lag behind Spotify and can be lower than SpotiHoe's local Listening stats; the local log is kept separately.
