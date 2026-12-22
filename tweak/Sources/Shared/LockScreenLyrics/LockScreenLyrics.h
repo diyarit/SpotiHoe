@@ -13,7 +13,7 @@ typedef NS_ENUM(NSInteger, SGLockScreenLyricsLine) {
 };
 
 // Automatic translation for a reader with no lyrics view on screen (the lock screen), on the main queue; declared
-// here and defined high, in Redesigned/Lyrics/AutoTranslation.m. The lyrics view's
+// here and defined high, in Redesigned/Lyrics/AutoTranslation.m (AGENTS.md, Where code goes). The lyrics view's
 // conditions and ledger: no new request unless automatic translation is on, the song is one to translate (another
 // language than SGLyricsGeminiLanguage(), or Translate any song, and its language rule allows translation), a
 // service is available, and no job for the track and language runs or was tried this session. The saved

@@ -3,6 +3,7 @@
 #import "SGAutoMixDualDeckController.h"
 #import "AutoMixMetadataProvider.h"
 #import "AutoMixPlayerBridge.h"
+#import "SGAppleAutoMix.h"
 #import "AutoMixQueueEngine.h"
 #import "AutoMixTelemetry.h"
 #import "SGTransitionFacts.h"
@@ -142,6 +143,189 @@ static BOOL eligibleState(id state) {
 
 static void apply(void);
 
+#pragma mark - Apple Music planner AutoMix
+
+static NSMutableDictionary<NSString *, NSNumber *> *sg_appleFailedAt;
+static NSMutableSet<NSString *> *sg_appleInFlight;
+static NSMutableDictionary<NSString *, NSNumber *> *sg_coreNudgeAt;
+static NSMutableDictionary<NSString *, NSNumber *> *sg_coreNudgeCount;
+static NSTimeInterval sg_lastAutomixOnAt;
+static BOOL sg_coreNudging;
+
+static double metadataNumber(NSDictionary *metadata, NSString *key);
+
+static NSDictionary *appleTrackInfo(id track, double fallbackDurationMs) {
+    if (!track) return nil;
+    NSDictionary *meta = metadata(track);
+    NSString *uri = SGURIString(get(track, @"URI")) ?: @"";
+    if (![uri hasPrefix:@"spotify:track:"]) return nil;
+    id rawTitle = get(track, @"trackTitle");
+    NSString *title = [rawTitle isKindOfClass:NSString.class] ? rawTitle : ([meta[@"title"] isKindOfClass:NSString.class] ? meta[@"title"] : @"");
+    id rawArtist = get(track, @"artistName");
+    NSString *artist = [rawArtist isKindOfClass:NSString.class] ? rawArtist : ([meta[@"artist_name"] isKindOfClass:NSString.class] ? meta[@"artist_name"] : @"");
+    double durationMs = fallbackDurationMs;
+    id rawDuration = meta[@"duration"];
+    if ([rawDuration respondsToSelector:@selector(doubleValue)]) {
+        double value = [rawDuration doubleValue];
+        if (isfinite(value) && value > 0) durationMs = value;
+    }
+    NSString *isrc = [meta[@"isrc"] isKindOfClass:NSString.class] ? meta[@"isrc"] : @"";
+    return @{ @"uri": uri, @"title": title ?: @"", @"artist": artist ?: @"", @"durationMs": @(durationMs), @"isrc": isrc ?: @"" };
+}
+
+// Nudges Spotify's core conductor to re-run the transform pipeline in-place (zero audio restart)
+// when a freshly computed or pre-planned Apple plan is not yet in the active timeline.
+// Never nudges within 4 s of an already-injected outgoing transition window.
+static void maybeNudgeCorePipeline(NSString *nudgeKey, BOOL allowNearEnd) {
+    if (sg_coreNudging || !available(sg_preferences) || !nudgeKey.length) return;
+    if (!readBool(sg_preferences, @"audioAutomix")) return;
+    if (!allowNearEnd && sg_state) {
+        id curTrack = get(sg_state, @"track");
+        id curFuture = get(sg_state, @"future");
+        id curNext = [curFuture isKindOfClass:NSArray.class] ? [(NSArray *)curFuture firstObject] : nil;
+        NSString *curURI = SGURIString(get(curTrack, @"URI")) ?: @"";
+        NSString *nextURI = SGURIString(get(curNext, @"URI")) ?: @"";
+        SGAppleAutoMixPlanData *curPlan = (curURI.length && nextURI.length) ? SGAppleAutoMixCachedPlan(curURI, nextURI) : nil;
+        if (curPlan && SGAppleAutoMixCoreHasInjectedPair(curURI, nextURI)) {
+            BOOL paused = [sg_state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)sg_state isPaused];
+            SEL posSel = NSSelectorFromString(paused ? @"positionAsOfTimestamp" : @"position");
+            double pos = [sg_state respondsToSelector:posSel] ? ((double (*)(id, SEL))objc_msgSend)(sg_state, posSel) : 0;
+            double outStart = curPlan.outStartMs / 1000.0;
+            if (isfinite(pos) && pos >= outStart - 4.0) return;
+        }
+    }
+    if (!sg_coreNudgeAt) sg_coreNudgeAt = [NSMutableDictionary dictionary];
+    if (!sg_coreNudgeCount) sg_coreNudgeCount = [NSMutableDictionary dictionary];
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (now - sg_lastAutomixOnAt < 0.65) {
+        NSString *keyCopy = [nudgeKey copy];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching()) return;
+            NSArray<NSString *> *parts = [keyCopy componentsSeparatedByString:@"|"];
+            if (parts.count == 2 && SGAppleAutoMixCoreHasInjectedPair(parts[0], parts[1])) return;
+            maybeNudgeCorePipeline(keyCopy, allowNearEnd);
+        });
+        return;
+    }
+    NSNumber *last = sg_coreNudgeAt[nudgeKey];
+    if (last && now - last.doubleValue < 2.0) return;
+    NSInteger count = [sg_coreNudgeCount[nudgeKey] integerValue];
+    if (count >= 2) return;
+    if (sg_coreNudgeAt.count > 48) {
+        [sg_coreNudgeAt removeAllObjects];
+        [sg_coreNudgeCount removeAllObjects];
+    }
+    sg_coreNudgeAt[nudgeKey] = @(now);
+    sg_coreNudgeCount[nudgeKey] = @(count + 1);
+    sg_coreNudging = YES;
+
+    SGAutoMixBeginInternalPreferencesWrite();
+    @try {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(sg_preferences, NSSelectorFromString(@"setAudioAutomix:"), NO);
+    } @catch (NSException *exception) {
+    } @finally {
+        SGAutoMixEndInternalPreferencesWrite();
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        sg_coreNudging = NO;
+        if (!available(sg_preferences)) return;
+        if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching()) {
+            sg_applied = nil;
+            apply();
+            return;
+        }
+        SGAutoMixBeginInternalPreferencesWrite();
+        @try {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(sg_preferences, NSSelectorFromString(@"setAudioAutomix:"), YES);
+            sg_lastAutomixOnAt = NSProcessInfo.processInfo.systemUptime;
+        } @catch (NSException *exception) {
+        } @finally {
+            SGAutoMixEndInternalPreferencesWrite();
+        }
+    });
+}
+
+static void maybePreplanUpcoming(NSArray *future) {
+    if (![future isKindOfClass:NSArray.class] || future.count < 2) return;
+    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixAccountAllows()) return;
+    if (!SGAppleAutoMixCoreHooksInstalled() || !SGAppleAutoMixPlannerAvailable()) return;
+    NSUInteger pairsToWarm = MIN((NSUInteger)2, future.count - 1);
+    for (NSUInteger i = 0; i < pairsToWarm; i++) {
+        id t0 = future[i], t1 = future[i + 1];
+        if (!SGAutoMixTrackAllowed(SGURIString(get(t0, @"URI")), get(t0, @"provider")) ||
+            !SGAutoMixTrackAllowed(SGURIString(get(t1, @"URI")), get(t1, @"provider"))) continue;
+        NSDictionary *info0 = appleTrackInfo(t0, 0);
+        NSDictionary *info1 = appleTrackInfo(t1, 0);
+        if (!info0 || !info1) continue;
+        NSString *u0 = info0[@"uri"], *u1 = info1[@"uri"];
+        NSString *pairKey = [NSString stringWithFormat:@"%@|%@", u0, u1];
+        if (SGAppleAutoMixHasCachedPlan(u0, u1)) {
+            if (i == 0 && !SGAppleAutoMixCoreHasInjectedPair(u0, u1)) {
+                maybeNudgeCorePipeline(pairKey, NO);
+            }
+            continue;
+        }
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        NSNumber *failed = sg_appleFailedAt[pairKey];
+        if (failed && now - failed.doubleValue < 60.0) continue;
+        SGAppleAutoMixPreplanPair(info0, info1, ^(SGAppleAutoMixPlanData *plan) {
+            if (!plan) {
+                sg_appleFailedAt[pairKey] = @(NSProcessInfo.processInfo.systemUptime);
+                return;
+            }
+            if (SGAutoMixEnabled() && SGAutoMixUsesBeatMatching() && !SGAppleAutoMixCoreHasInjectedPair(u0, u1)) {
+                maybeNudgeCorePipeline(pairKey, NO);
+            }
+        });
+    }
+}
+
+static void maybeStartApplePlan(id state, id track, id nextTrack, double duration) {
+    if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixAccountAllows()) return;
+    if (!SGAppleAutoMixCoreHooksInstalled() || !SGAppleAutoMixPlannerAvailable()) return;
+    if (!track || !nextTrack) return;
+    if (!sg_appleFailedAt) sg_appleFailedAt = [NSMutableDictionary dictionary];
+    if (!sg_appleInFlight) sg_appleInFlight = [NSMutableSet set];
+
+    NSDictionary *fromInfo = appleTrackInfo(track, duration > 0 ? duration * 1000.0 : 0);
+    NSDictionary *toInfo = appleTrackInfo(nextTrack, 0);
+    if (!fromInfo || !toInfo) return;
+    NSString *fromURI = fromInfo[@"uri"], *toURI = toInfo[@"uri"];
+    id future = get(state, @"future");
+    if (SGAppleAutoMixHasCachedPlan(fromURI, toURI)) {
+        maybePreplanUpcoming(future);
+        return;
+    }
+    NSString *pairKey = [NSString stringWithFormat:@"%@|%@", fromURI, toURI];
+    if ([sg_appleInFlight containsObject:pairKey]) return;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSNumber *lastFail = sg_appleFailedAt[pairKey];
+    if (lastFail && now - lastFail.doubleValue < 45.0) return;
+
+    [sg_appleInFlight addObject:pairKey];
+    SGAppleAutoMixPlanPair(fromInfo, toInfo, ^(SGAppleAutoMixPlanData *plan, NSString *reason) {
+        [sg_appleInFlight removeObject:pairKey];
+        if (!plan) {
+            sg_appleFailedAt[pairKey] = @(NSProcessInfo.processInfo.systemUptime);
+            if (sg_appleFailedAt.count > 64) [sg_appleFailedAt removeAllObjects];
+            return;
+        }
+        [sg_appleFailedAt removeObjectForKey:pairKey];
+        if (!SGAutoMixEnabled()) return;
+        BOOL wasAutomixOn = available(sg_preferences) && readBool(sg_preferences, @"audioAutomix");
+        sg_state = SGPlayerState() ?: sg_state;
+        sg_applied = nil;
+        apply();
+        // If apply() did not toggle audioAutomix (because it was already ON from a prior pair),
+        // nudge Spotify's core conductor so AutomixAuto runs immediately with the new plan.
+        if (wasAutomixOn && !SGAppleAutoMixCoreHasInjectedPair(fromURI, toURI)) {
+            maybeNudgeCorePipeline(pairKey, YES);
+        }
+        SGAutoMixRefreshTransition();
+        maybePreplanUpcoming(get(sg_state, @"future"));
+    });
+}
+
 static void prefetchActivePairIfNeeded(id state) {
     if (!state || !SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !eligibleState(state)) return;
     id track = get(state, @"track");
@@ -187,9 +371,12 @@ static void scheduleDualDeckRetry(void) {
 }
 
 static void apply(void) {
-    if (writingPreferences()) return;
+    if (writingPreferences() || sg_coreNudging) return;
     SGAutoMixDualDeckSetupObservers();
     if (!SGAutoMixEnabled()) {
+        SGAppleAutoMixCoreSetActive(NO);
+        [sg_coreNudgeAt removeAllObjects];
+        [sg_coreNudgeCount removeAllObjects];
         SGAutoMixEchoOutDSPDisarm();
         SGAutoMixDualDeckDisarm();
         sg_armedPairKey = nil;
@@ -201,8 +388,9 @@ static void apply(void) {
         setStatus(@"Off · Spotify's playback settings");
         return;
     }
-    if (!sg_state) { setStatus(@"Waiting for Spotify's player"); return; }
+    if (!sg_state) { SGAppleAutoMixCoreSetActive(NO); setStatus(@"Waiting for Spotify's player"); return; }
     if (!eligibleState(sg_state)) {
+        SGAppleAutoMixCoreSetActive(NO);
         SGAutoMixEchoOutDSPDisarm();
         SGAutoMixDualDeckDisarm();
         sg_armedPairKey = nil;
@@ -214,7 +402,7 @@ static void apply(void) {
         setStatus(@"Spotify's settings · outside selected music contexts");
         return;
     }
-    if (!available(sg_preferences)) { setStatus(@"Waiting for Spotify's playback preferences"); return; }
+    if (!available(sg_preferences)) { SGAppleAutoMixCoreSetActive(NO); setStatus(@"Waiting for Spotify's playback preferences"); return; }
 
     id state = sg_state;
     id track = get(state, @"track");
@@ -222,8 +410,14 @@ static void apply(void) {
     id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
     NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
     NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
-    BOOL planned = SGAutoMixHasTransition(metadata(track));
     BOOL beat = SGAutoMixUsesBeatMatching();
+    BOOL coreActive = beat && SGAutoMixAccountAllows() && SGAppleAutoMixCoreHooksInstalled() && SGAppleAutoMixPlannerAvailable();
+    SGAppleAutoMixCoreSetActive(coreActive);
+
+    SGAppleAutoMixPlanData *applePlan = (coreActive && curURI.length && nextURI.length)
+        ? SGAppleAutoMixCachedPlan(curURI, nextURI) : nil;
+    BOOL nativePlan = SGAutoMixHasTransition(metadata(track));
+    BOOL planned = nativePlan || (applePlan != nil);
     BOOL paused = [state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)state isPaused];
     SEL posSel = NSSelectorFromString(paused ? @"positionAsOfTimestamp" : @"position");
     double pos = [state respondsToSelector:posSel] ? ((double (*)(id, SEL))objc_msgSend)(state, posSel) : 0;
@@ -236,6 +430,7 @@ static void apply(void) {
     double duration = [state respondsToSelector:durSel] ? ((double (*)(id, SEL))objc_msgSend)(state, durSel) : 0;
     if (!isfinite(duration) || duration < 0) duration = 0;
     double remaining = (duration > 0 && isfinite(pos)) ? (duration - pos) : 0;
+    maybeStartApplePlan(state, track, nextTrack, duration);
 
     NSString *dualPairKey = [NSString stringWithFormat:@"T2|%@|%@", curURI, nextURI];
     uint64_t failedGeneration = SGAutoMixDualDeckFailedGeneration();
@@ -275,7 +470,7 @@ static void apply(void) {
     if (echoMode) blendSecs = 1;
 
     // Spotify's core only blends through its crossfade (at the crossfade time) while Automix is off; with
-    // Automix left on for a song that has no server plan, it plays to the end and switches with no overlap.
+    // Automix left on for a song that has no server or Apple plan, it plays to the end with no overlap.
     BOOL spotifyPlan = beat && planned;
     BOOL desiredAutomix = spotifyPlan;
     BOOL fade = !spotifyPlan && !dualDeckEligible;
@@ -284,9 +479,11 @@ static void apply(void) {
     NSString *writeKey = [NSString stringWithFormat:@"%@|%@|%@", curURI, nextURI, signature];
     NSTimeInterval nowTime = NSProcessInfo.processInfo.systemUptime;
     BOOL recentlyWroteSamePair = [writeKey isEqualToString:sg_lastWriteKey] && (nowTime - sg_lastWriteTime) < 1.5;
+    BOOL prevAutomixOn = readBool(sg_preferences, @"audioAutomix");
     if (![signature isEqualToString:sg_applied]) {
         if (!recentlyWroteSamePair) {
             if (!writePreferences(desiredAutomix, fade, time)) { setStatus(@"Spotify's playback preferences unavailable"); return; }
+            if (!prevAutomixOn && desiredAutomix) sg_lastAutomixOnAt = nowTime;
             sg_lastWriteKey = writeKey;
             sg_lastWriteTime = nowTime;
         }
@@ -296,16 +493,29 @@ static void apply(void) {
     BOOL tailing = SGAutoMixEchoOutDSPIsTailing();
     BOOL keepTail = sg_preserveEchoTail && tailing;
     if (beat && planned) {
-        // Strict Tier 1 DSP bypass: never layer custom DSP over Spotify's native beat-matched mix
+        // Strict Tier 1 DSP bypass: never layer custom DSP over core beat-matched mix
         if (keepTail) SGAutoMixEchoOutDSPCancelPending();
         else SGAutoMixEchoOutDSPDisarm();
         SGAutoMixDualDeckDisarm();
         sg_armedPairKey = nil;
         sg_dualDeckArmGeneration = 0;
         sg_echoArmedAt = 0;
-        SGAutoMixUpdateTransitionFacts(state, SGTransitionKindSpotifyAutomix, NO, 0, 0, 0, 0);
-        sg_lastEngine = @"Tier 1 (Spotify)";
-        setStatus(@"Tier 1 · Spotify beat-matched");
+        if (applePlan) {
+            if (prevAutomixOn && !SGAppleAutoMixCoreHasInjectedPair(curURI, nextURI) && remaining > 3.0) {
+                maybeNudgeCorePipeline([NSString stringWithFormat:@"%@|%@", curURI, nextURI], YES);
+            }
+            double outStart = applePlan.outStartMs / 1000.0;
+            double outEnd = (applePlan.outStartMs + applePlan.outDurationMs) / 1000.0;
+            double inStart = applePlan.inStartMs / 1000.0;
+            double inEnd = (applePlan.inStartMs + applePlan.inDurationMs) / 1000.0;
+            SGAutoMixUpdateTransitionFacts(state, SGTransitionKindSpotifyAutomix, YES, outStart, outEnd, inStart, inEnd);
+            sg_lastEngine = @"Tier 1 (Apple)";
+            setStatus([NSString stringWithFormat:@"Tier 1 · Apple beat-matched (%.1fs)", applePlan.overlapMs / 1000.0]);
+        } else {
+            SGAutoMixUpdateTransitionFacts(state, SGTransitionKindSpotifyAutomix, NO, 0, 0, 0, 0);
+            sg_lastEngine = @"Tier 1 (Spotify)";
+            setStatus(@"Tier 1 · Spotify beat-matched");
+        }
         return;
     } else if (beat && SGAutoMixDualDeckEnabled() && !SGSingOn()) {
         NSString *activeFrom = nil, *activeTo = nil;
@@ -432,12 +642,24 @@ BOOL SGAutoMixPreviewTransition(void) {
     if (![player respondsToSelector:seekSelector] || ![sg_state respondsToSelector:durationSelector]
         || ![future isKindOfClass:NSArray.class] || ![future count]) return NO;
     double duration = ((double (*)(id, SEL))objc_msgSend)(sg_state, durationSelector);
-    if (!isfinite(duration) || duration <= 15) return NO;
-    ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, duration - 15);
-    sg_armedPairKey = nil;
     id track = get(sg_state, @"track");
+    double metaDuration = metadataNumber(metadata(track), @"duration") / 1000.0;
+    double fullDuration = MAX(isfinite(duration) && duration > 0 ? duration : 0,
+                              isfinite(metaDuration) && metaDuration > 0 ? metaDuration : 0);
+    if (!isfinite(fullDuration) || fullDuration <= 15) return NO;
     id nextTrack = [(NSArray *)future firstObject];
-    BOOL planned = SGAutoMixHasTransition(metadata(track));
+    NSString *curURI = SGURIString(get(track, @"URI")) ?: @"";
+    NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+    SGAppleAutoMixPlanData *applePlan = (SGAutoMixUsesBeatMatching() && SGAppleAutoMixCoreHooksInstalled() && curURI.length && nextURI.length)
+        ? SGAppleAutoMixCachedPlan(curURI, nextURI) : nil;
+    double targetPos = fullDuration - 15.0;
+    if (applePlan && applePlan.outStartMs > 0) {
+        double mixStart = applePlan.outStartMs / 1000.0;
+        targetPos = MAX(0.0, MIN(fullDuration - 5.0, mixStart - 6.0));
+    }
+    ((id (*)(id, SEL, double))objc_msgSend)(player, seekSelector, targetPos);
+    sg_armedPairKey = nil;
+    BOOL planned = SGAutoMixHasTransition(metadata(track)) || (applePlan != nil);
     BOOL isClash = NO;
     SGAutoMixAdaptiveBlendSeconds(track, nextTrack, SGAutoMixBlendSeconds(), NULL, &isClash);
     if (!planned && SGAutoMixUsesBeatMatching() && isClash && SGAutoMixEchoOutEnabled()) {
@@ -565,7 +787,7 @@ void SGAutoMixPlayerStateChanged(id state) {
             (![uri isEqualToString:sg_lastTrackURI] ||
              (uid.length && sg_lastTrackUID.length && ![uid isEqualToString:sg_lastTrackUID]));
         if (trackChanged) {
-            BOOL wasServer = [sg_lastEngine isEqualToString:@"Tier 1 (Spotify)"];
+            BOOL wasServer = [sg_lastEngine containsString:@"Tier 1"];
             BOOL wasEcho = [sg_lastEngine isEqualToString:@"Tier 3B (Echo-Out)"];
             BOOL wasDualDeck = [sg_lastEngine isEqualToString:@"Tier 2 (Dual-Deck)"];
             if (wasEcho) SGAutoMixEchoOutDSPOnTrackSwitch();
@@ -583,16 +805,20 @@ void SGAutoMixPlayerStateChanged(id state) {
         sg_lastTrackUID = [uid copy];
         id future = get(state, @"future");
         id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
-        BOOL planned = SGAutoMixUsesBeatMatching() && SGAutoMixHasTransition(metadata(track));
+        NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+        BOOL hasApple = SGAutoMixUsesBeatMatching() && SGAppleAutoMixCoreHooksInstalled() && uri.length && nextURI.length &&
+            SGAppleAutoMixHasCachedPlan(uri, nextURI);
+        BOOL planned = SGAutoMixUsesBeatMatching() && (SGAutoMixHasTransition(metadata(track)) || hasApple);
         BOOL isClash = NO;
         if (SGAutoMixUsesBeatMatching() && !planned) {
             SGAutoMixAdaptiveBlendSeconds(track, nextTrack, SGAutoMixBlendSeconds(), NULL, &isClash);
         }
         BOOL isDualDeck = SGAutoMixUsesBeatMatching() && !planned && SGAutoMixDualDeckEnabled()
             && !SGSingOn() && SGAutoMixDualDeckIsActive();
-        sg_lastEngine = planned ? @"Tier 1 (Spotify)"
+        sg_lastEngine = hasApple ? @"Tier 1 (Apple)"
+            : (planned ? @"Tier 1 (Spotify)"
             : (isDualDeck ? @"Tier 2 (Dual-Deck)"
-            : ((SGAutoMixUsesBeatMatching() && isClash && SGAutoMixEchoOutEnabled()) ? @"Tier 3B (Echo-Out)" : @"Tier 3A (Fade)"));
+            : ((SGAutoMixUsesBeatMatching() && isClash && SGAutoMixEchoOutEnabled()) ? @"Tier 3B (Echo-Out)" : @"Tier 3A (Fade)")));
 
         BOOL paused = [state respondsToSelector:@selector(isPaused)] && [(SPTPlayerState *)state isPaused];
         NSString *ctxURI = SGURIString(get(state, @"contextURI"));
@@ -744,17 +970,32 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
     // observer callbacks, and the pill must follow the song that is actually current.
     id state = SGPlayerState() ?: sg_state;
     if (!SGAutoMixEnabled() || !state || !eligibleState(state)) return NO;
-    NSDictionary *details = metadata(get(state, @"track"));
+    id track = get(state, @"track");
+    NSDictionary *details = metadata(track);
+    id future = get(state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
+    NSString *fromURI = SGURIString(get(track, @"URI")) ?: @"";
+    NSString *toURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
     SEL durationSelector = NSSelectorFromString(@"duration");
     double duration = [state respondsToSelector:durationSelector]
         ? ((double (*)(id, SEL))objc_msgSend)(state, durationSelector) : 0;
     if (!isfinite(duration) || duration < 0) duration = 0;
-    // apply()'s rule: Spotify's plan only when Smart blend supplied one; every other case is the
+    // Once Spotify's core applies an AutomixAuto transition, state.duration shrinks to outStart
+    // while track metadata keeps the true un-trimmed track length.
+    double metaDuration = metadataNumber(details, @"duration") / 1000.0;
+    double fullDuration = MAX(duration, (isfinite(metaDuration) && metaDuration > 0) ? metaDuration : 0);
+    SGAppleAutoMixPlanData *applePlan = (SGAutoMixUsesBeatMatching() && SGAppleAutoMixCoreHooksInstalled() && fromURI.length && toURI.length)
+        ? SGAppleAutoMixCachedPlan(fromURI, toURI) : nil;
+    // apply()'s rule: Apple/Spotify beat-matched plan when available; every other case is the
     // configured crossfade over the song's end, so the pill and the sound always name one window.
-    BOOL planned = SGAutoMixUsesBeatMatching() && SGAutoMixHasTransition(details);
+    BOOL planned = SGAutoMixUsesBeatMatching() && (applePlan != nil || SGAutoMixHasTransition(details));
     double start, length;
     BOOL isClash = NO;
-    if (planned) {
+    if (applePlan) {
+        start = applePlan.outStartMs / 1000.0;
+        length = applePlan.outDurationMs / 1000.0;
+        if (!isfinite(length) || length <= 0) return NO;
+    } else if (planned) {
         double rawLength = metadataNumber(details, @"audio.fade_out_duration");
         if (!isfinite(rawLength) || rawLength <= 0) rawLength = metadataNumber(details, @"audio.fade_overlap");
         if (details[@"audio.fade_out_start_time"] != nil) {
@@ -778,11 +1019,6 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
         }
         if (!isfinite(length) || length <= 0) return NO;
     } else {
-        id future = get(state, @"future");
-        id nextTrack = [future isKindOfClass:NSArray.class] ? [(NSArray *)future firstObject] : nil;
-        id track = get(state, @"track");
-        NSString *fromURI = SGURIString(get(track, @"URI")) ?: @"";
-        NSString *toURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
         SGTransitionFacts *facts = SGAutoMixCurrentTransition();
         BOOL exact = facts && facts.timesKnown && facts.outEnd > facts.outStart &&
             [facts.fromURI isEqualToString:fromURI] && [facts.toURI isEqualToString:toURI];
@@ -797,12 +1033,11 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
             start = duration - length;
         }
     }
-    if (!isfinite(start) || start < 0 || (duration > 0 && start >= duration)) return NO;
+    if (!isfinite(start) || start < 0 || (fullDuration > 0 && start >= fullDuration)) return NO;
     NSString *next = nil;
-    id future = get(state, @"future");
     NSArray *tracks = [future isKindOfClass:NSArray.class] ? future : @[];
     id transition = details[@"automix.transition_uri"];
-    BOOL named = planned && [transition isKindOfClass:NSString.class];
+    BOOL named = !applePlan && planned && [transition isKindOfClass:NSString.class];
     for (id track in tracks) {
         if (named && ![SGURIString(get(track, @"URI")) isEqualToString:transition]) continue;
         id title = get(track, @"trackTitle");
@@ -810,7 +1045,7 @@ BOOL SGAutoMixMixWindow(double *outStart, double *outEnd, NSString **outNext) {
         break;   // the plan's own song, or the next one for the crossfade
     }
     if (outStart) *outStart = start;
-    if (outEnd) *outEnd = MIN(start + length, duration > 0 ? duration : start + length);
+    if (outEnd) *outEnd = MIN(start + length, fullDuration > 0 ? fullDuration : start + length);
     if (outNext) *outNext = next;
     return YES;
 }
@@ -824,6 +1059,18 @@ NSString *SGAutoMixTransitionDetails(void) {
         [lines addObject:[NSString stringWithFormat:@"Spotify AutoMix: %@", readBool(sg_preferences, @"audioAutomix") ? @"on" : @"off"]];
         [lines addObject:[NSString stringWithFormat:@"Spotify crossfade: %@ · %.1f s", readBool(sg_preferences, @"audioCrossfade") ? @"on" : @"off", readTime(sg_preferences) / 1000.0]];
     } else [lines addObject:@"Playback settings: waiting for Spotify"];
+    [lines addObject:SGAppleAutoMixCoreDiagnosticsSummary()];
+    NSArray *future = get(state, @"future");
+    id nextTrack = [future isKindOfClass:NSArray.class] ? future.firstObject : nil;
+    NSString *curURI = SGURIString(get(get(state, @"track"), @"URI")) ?: @"";
+    NSString *nextURI = SGURIString(get(nextTrack, @"URI")) ?: @"";
+    SGAppleAutoMixPlanData *applePlan = (curURI.length && nextURI.length) ? SGAppleAutoMixCachedPlan(curURI, nextURI) : nil;
+    if (applePlan) {
+        [lines addObject:[NSString stringWithFormat:@"\nApple beat-matched plan: out %.2fs..%.2fs, in %.2fs..%.2fs, overlap %.2fs, tempo %.1f -> %.1f BPM (speed %.3fx)",
+                          applePlan.outStartMs / 1000.0, (applePlan.outStartMs + applePlan.outDurationMs) / 1000.0,
+                          applePlan.inStartMs / 1000.0, (applePlan.inStartMs + applePlan.inDurationMs) / 1000.0,
+                          applePlan.overlapMs / 1000.0, applePlan.fromBPM, applePlan.toBPM, applePlan.speedRatio]];
+    }
     [lines addObject:@"\nTransition metadata:"];
     NSUInteger before = lines.count;
     for (NSString *key in @[@"automix.mode", @"automix.transition_uri", @"audio.fade_overlap", @"audio.fade_out_start_time",
@@ -833,8 +1080,6 @@ NSString *SGAutoMixTransitionDetails(void) {
     }
     if (lines.count == before) [lines addObject:@"Spotify has supplied no transition metadata for this song."];
     NSString *curFeat = SGAutoMixTrackFeatureLine(get(state, @"track"));
-    NSArray *future = get(state, @"future");
-    id nextTrack = [future isKindOfClass:NSArray.class] ? future.firstObject : nil;
     NSString *nextFeat = SGAutoMixTrackFeatureLine(nextTrack);
     NSString *pairDiag = SGAutoMixPairDiagnostics(get(state, @"track"), nextTrack);
     if (curFeat.length || nextFeat.length || pairDiag.length) {

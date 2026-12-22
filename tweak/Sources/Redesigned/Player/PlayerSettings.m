@@ -375,7 +375,7 @@ static CGRect mixRect(CGRect a, CGRect b, CGFloat t) {
     }
     __weak SGRPlayerPreview *weakSelf = self;
     void (^background)(NSNotification *) = ^(NSNotification *note) {
-        // Power and thermal changes can be posted off the main thread, which must not wait for main.
+        // Power and thermal changes can be posted off the main thread, which must not wait for main (AGENTS.md).
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf reloadBackgroundAnimated:YES]; });
     };
     _observers = @[

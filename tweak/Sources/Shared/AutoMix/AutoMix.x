@@ -10,6 +10,7 @@
 #import "AutoMix.h"
 #import "AutoMixEchoOutDSP.h"
 #import "AutoMixPlayerBridge.h"
+#import "SGAppleAutoMix.h"
 #import "SGAutoMixDualDeckController.h"
 #import "SGTransitionFactsInternal.h"
 #import <objc/runtime.h>
@@ -559,9 +560,21 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
         if (p[@"automix"] || p[@"crossfade"] || p[@"ms"]) SGTransitionSettingsWrite(s);
         SGTransitionSettingsRead(&s);
         id next = SGPlayerState().future.firstObject;
+        NSString *nowURI = SGURIString(SGPlayerState().track.URI);
+        NSString *nextURI = [next isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? SGURIString(((SPTPlayerTrack *)next).URI) : nil;
+        SGAppleAutoMixPlanData *applePlan = (nowURI.length && nextURI.length) ? SGAppleAutoMixCachedPlan(nowURI, nextURI) : nil;
         SGTransitionFacts *facts = SGAutoMixCurrentTransition();
         result = @{
             @"localPlayback" : @(SGPlayerPlaybackIsLocal()),
+            @"status" : SGAutoMixStatus() ?: @"",
+            @"coreDiag" : SGAppleAutoMixCoreDiagnosticsSummary() ?: @"",
+            @"applePlan" : applePlan ? @{
+                @"outStartMs": @(applePlan.outStartMs), @"outDurationMs": @(applePlan.outDurationMs),
+                @"inStartMs": @(applePlan.inStartMs), @"inDurationMs": @(applePlan.inDurationMs),
+                @"overlapMs": @(applePlan.overlapMs), @"fromBPM": @(applePlan.fromBPM), @"toBPM": @(applePlan.toBPM),
+                @"speedRatio": @(applePlan.speedRatio), @"speedPoints": @(applePlan.speedPoints.count),
+                @"params": applePlan.automationParameterIDs ?: @[],
+            } : (id)NSNull.null,
             @"transition" : facts ? @{
                 @"fromURI": facts.fromURI, @"fromUID": facts.fromUID ?: NSNull.null,
                 @"toURI": facts.toURI, @"toUID": facts.toUID ?: NSNull.null,
@@ -624,6 +637,7 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
         } else {
             SGLog(@"automix: Tier 1 ABI unavailable (esp=%d rc=%d), degrading gracefully to Tier 2/3", espOK, rcOK);
         }
+        SGAppleAutoMixInstallCoreHooks();
         SGAutoMixEchoOutDSPRegister();
         SGAutoMixDualDeckSetupObservers();
         static SGAutoMixWatch *watch;

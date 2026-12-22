@@ -1037,6 +1037,311 @@ void SGMotionSongsWithISRC(NSString *isrc, void (^done)(NSArray *songs)) {
     });
 }
 
+#pragma mark - AutoMix analysis
+
+static BOOL SGAnalysisHasBeatGrid(NSDictionary *song) {
+    NSDictionary *relationships = [song isKindOfClass:NSDictionary.class] ? song[@"relationships"] : nil;
+    id audioData = [relationships[@"audio-analysis"] isKindOfClass:NSDictionary.class] ? relationships[@"audio-analysis"][@"data"] : nil;
+    id audioEntry = [audioData isKindOfClass:NSArray.class] && [audioData count] ? audioData[0] : nil;
+    NSDictionary *audioAttrs = [audioEntry isKindOfClass:NSDictionary.class] ? audioEntry[@"attributes"] : nil;
+    return [audioAttrs isKindOfClass:NSDictionary.class] && (audioAttrs[@"beats"] != nil || audioAttrs[@"bpm"] != nil);
+}
+
+static BOOL SGAnalysisJSONHasBeatGrid(NSString *json) {
+    return json.length && ([json rangeOfString:@"\"beats\""].location != NSNotFound ||
+                           [json rangeOfString:@"\"bpm\""].location != NSNotFound);
+}
+
+// The Apple Music song whose recording best matches this track, then its audio/flex analysis as one JSON
+// ({"musicKit": { "_0": { "duration", "audioAnalysis", "flexAnalysis", "genres" } }}). Main queue.
+static NSString *SGAnalysisJSONFromSong(NSDictionary *song) {
+    NSDictionary *attributes = song[@"attributes"];
+    NSDictionary *relationships = song[@"relationships"];
+    id audioData = [relationships[@"audio-analysis"] isKindOfClass:NSDictionary.class] ? relationships[@"audio-analysis"][@"data"] : nil;
+    id flexData = [relationships[@"flexml-analysis"] isKindOfClass:NSDictionary.class] ? relationships[@"flexml-analysis"][@"data"] : nil;
+    id audioEntry = [audioData isKindOfClass:NSArray.class] && [audioData count] ? audioData[0] : nil;
+    id flexEntry = [flexData isKindOfClass:NSArray.class] && [flexData count] ? flexData[0] : nil;
+    NSDictionary *audioAttrs = [audioEntry isKindOfClass:NSDictionary.class] ? audioEntry[@"attributes"] : nil;
+    NSDictionary *flexAttrs = [flexEntry isKindOfClass:NSDictionary.class] ? flexEntry[@"attributes"] : nil;
+    NSDictionary *audio = [audioAttrs isKindOfClass:NSDictionary.class] && [audioEntry isKindOfClass:NSDictionary.class] ? audioEntry : nil;
+    NSDictionary *flex = [flexAttrs isKindOfClass:NSDictionary.class] && [flexEntry isKindOfClass:NSDictionary.class] ? flexEntry : nil;
+    if (!audio || !flex) return nil;
+    id genreData = [relationships[@"genres"] isKindOfClass:NSDictionary.class] ? relationships[@"genres"][@"data"] : nil;
+    NSMutableArray *genres = [NSMutableArray array];
+    if ([genreData isKindOfClass:NSArray.class]) {
+        for (id entry in genreData) if ([entry isKindOfClass:NSDictionary.class]) [genres addObject:entry];
+    }
+    double duration = [attributes[@"durationInMillis"] isKindOfClass:NSNumber.class] ? [attributes[@"durationInMillis"] doubleValue] / 1000.0 : 0;
+    NSDictionary *musicKit = @{
+        @"duration": @(duration),
+        @"audioAnalysis": audio,
+        @"flexAnalysis": flex,
+        @"genres": genres,
+    };
+    NSDictionary *root = @{ @"musicKit": @{ @"_0": musicKit } };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:root options:0 error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+
+static void fetchAnalysisForSong(NSString *songID, NSString *storefront, void (^done)(NSString *json)) {
+    NSString *address = [NSString stringWithFormat:
+        @"https://amp-api.music.apple.com/v1/catalog/%@/songs/%@?include=audio-analysis,flexml-analysis,genres&extend%%5Baudio-analysis%%5D=fades,loudnessCurve",
+        storefront, escaped(songID)];
+    askCatalogJSON(address, YES, ^(NSDictionary *json, NSInteger status) {
+        NSArray *data = json[@"data"];
+        NSDictionary *song = [data isKindOfClass:NSArray.class] && data.count ? data[0] : nil;
+        NSString *answer = [song isKindOfClass:NSDictionary.class] ? SGAnalysisJSONFromSong(song) : nil;
+        if (!answer) SGLog(@"automix apple: analysis %@ answered %ld without audio/flex analysis", songID, (long)status);
+        done(answer);
+    });
+}
+
+static NSString *primaryArtistKey(NSString *artist) {
+    if (![artist isKindOfClass:NSString.class] || !artist.length) return @"";
+    NSString *folded = artistFold(artist);
+    for (NSString *sep in @[@", ", @" & ", @" feat. ", @" ft. ", @" featuring ", @" x ", @" / "]) {
+        NSRange r = [folded rangeOfString:sep];
+        if (r.location != NSNotFound && r.location > 0) folded = [folded substringToIndex:r.location];
+    }
+    return plain(folded);
+}
+
+static BOOL containsWordPhrase(NSString *haystack, NSString *phrase) {
+    if (!haystack.length || !phrase.length) return NO;
+    NSString *paddedHay = [NSString stringWithFormat:@" %@ ", haystack];
+    NSString *paddedNeedle = [NSString stringWithFormat:@" %@ ", phrase];
+    return [paddedHay rangeOfString:paddedNeedle].location != NSNotFound;
+}
+
+static NSInteger versionTagMismatchCount(NSString *targetPlain, NSString *candPlain, NSString *candAlbumPlain) {
+    static NSArray<NSString *> *tags;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        tags = @[
+            @"remix", @"live", @"acoustic", @"instrumental", @"karaoke", @"sped up",
+            @"slowed", @"extended", @"club mix", @"demo", @"unplugged", @"orchestral",
+            @"tribute", @"lullaby", @"8 bit", @"a cappella", @"acapella", @"nightcore",
+        ];
+    });
+    NSInteger mismatches = 0;
+    for (NSString *tag in tags) {
+        BOOL inTarget = containsWordPhrase(targetPlain, tag);
+        BOOL inCand = containsWordPhrase(candPlain, tag) || containsWordPhrase(candAlbumPlain, tag);
+        if (inTarget != inCand) mismatches++;
+    }
+    return mismatches;
+}
+
+// Ranks catalog songs by recording identity: for ISRC matches, duration proximity; for title/artist
+// searches, normalized title + artist + version-tag compatibility + duration proximity.
+static NSArray<NSDictionary *> *rankedAnalysisCandidates(NSArray *songs, NSString *title, NSString *artist, double durationMs, BOOL fromISRC) {
+    if (![songs isKindOfClass:NSArray.class] || !songs.count) return @[];
+    NSString *targetTitlePlain = plain(title ?: @"");
+    NSString *targetTitleBase = SGMotionNameKey(title ?: @"");
+    NSString *targetArtistPlain = artistNameKey(artist ?: @"");
+    NSString *targetPrimaryArtist = primaryArtistKey(artist ?: @"");
+    NSMutableArray<NSDictionary *> *scored = [NSMutableArray array];
+
+    for (id entry in songs) {
+        if (![entry isKindOfClass:NSDictionary.class]) continue;
+        NSString *songID = [entry[@"id"] isKindOfClass:NSString.class] ? entry[@"id"] : nil;
+        if (!songID.length) continue;
+        NSDictionary *attrs = [entry[@"attributes"] isKindOfClass:NSDictionary.class] ? entry[@"attributes"] : nil;
+        double ms = [attrs[@"durationInMillis"] isKindOfClass:NSNumber.class] ? [attrs[@"durationInMillis"] doubleValue] : 0;
+        double diff = (durationMs > 1000 && ms > 0) ? fabs(ms - durationMs) : -1;
+        if (diff > (fromISRC ? 10000.0 : 8000.0)) continue;
+
+        double score = 0;
+        if (fromISRC) {
+            score = 200.0;
+            if (diff >= 0) score -= diff / 100.0;
+        } else {
+            NSString *candTitle = [attrs[@"name"] isKindOfClass:NSString.class] ? attrs[@"name"] : @"";
+            NSString *candArtist = [attrs[@"artistName"] isKindOfClass:NSString.class] ? attrs[@"artistName"] : @"";
+            NSString *candAlbum = [attrs[@"albumName"] isKindOfClass:NSString.class] ? attrs[@"albumName"] : @"";
+            NSString *candTitlePlain = plain(candTitle);
+            NSString *candTitleBase = SGMotionNameKey(candTitle);
+            NSString *candArtistPlain = artistNameKey(candArtist);
+            NSString *candPrimaryArtist = primaryArtistKey(candArtist);
+
+            if (targetTitlePlain.length && [candTitlePlain isEqualToString:targetTitlePlain]) {
+                score += 100.0;
+            } else if (targetTitleBase.length && [candTitleBase isEqualToString:targetTitleBase]) {
+                score += 80.0;
+            } else if (targetTitleBase.length >= 3 && candTitleBase.length >= 3 &&
+                       (containsWordPhrase(candTitleBase, targetTitleBase) || containsWordPhrase(targetTitleBase, candTitleBase))) {
+                score += 45.0;
+            } else {
+                continue;
+            }
+
+            if (targetArtistPlain.length) {
+                if ([candArtistPlain isEqualToString:targetArtistPlain] ||
+                    (targetPrimaryArtist.length && [candPrimaryArtist isEqualToString:targetPrimaryArtist])) {
+                    score += 65.0;
+                } else if (targetPrimaryArtist.length >= 2 &&
+                           ([candArtistPlain rangeOfString:targetPrimaryArtist].location != NSNotFound ||
+                            (candPrimaryArtist.length >= 2 && [targetArtistPlain rangeOfString:candPrimaryArtist].location != NSNotFound))) {
+                    score += 40.0;
+                } else {
+                    score -= 120.0;
+                }
+            }
+
+            NSInteger tagMismatches = versionTagMismatchCount(targetTitlePlain, candTitlePlain, plain(candAlbum));
+            score -= (double)tagMismatches * 70.0;
+
+            if (diff >= 0) {
+                if (diff <= 1000.0) score += 40.0;
+                else if (diff <= 5000.0) score += 40.0 * (1.0 - (diff - 1000.0) / 4000.0);
+                else score -= 20.0;
+            }
+
+            double minScore = targetArtistPlain.length ? 90.0 : 60.0;
+            if (score < minScore) continue;
+        }
+        // Prefer entries that already carry inlined full beat-grid analysis, else any inlined analysis.
+        if (SGAnalysisJSONFromSong(entry)) score += SGAnalysisHasBeatGrid(entry) ? 35.0 : 15.0;
+        [scored addObject:@{ @"song": entry, @"score": @(score) }];
+    }
+
+    [scored sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"score"] compare:a[@"score"]];
+    }];
+    NSMutableArray<NSDictionary *> *out = [NSMutableArray arrayWithCapacity:scored.count];
+    for (NSDictionary *item in scored) [out addObject:item[@"song"]];
+    return out;
+}
+
+static void fetchAnalysisFromCandidatesWithFallback(NSArray<NSDictionary *> *candidates, NSUInteger index, NSUInteger maxTries,
+                                                    NSString *storefront, NSString *fallbackJSON, void (^done)(NSString *json)) {
+    if (index >= candidates.count || index >= maxTries) {
+        done(fallbackJSON);
+        return;
+    }
+    NSDictionary *entry = candidates[index];
+    NSString *inlined = SGAnalysisJSONFromSong(entry);
+    if (inlined.length) {
+        if (SGAnalysisJSONHasBeatGrid(inlined)) {
+            done(inlined);
+            return;
+        }
+        // Keep the first loudness-only analysis as fallback and check one more candidate for a full beat grid.
+        fetchAnalysisFromCandidatesWithFallback(candidates, index + 1, MIN(maxTries, index + 2),
+                                                storefront, fallbackJSON ?: inlined, done);
+        return;
+    }
+    NSString *songID = [entry[@"id"] isKindOfClass:NSString.class] ? entry[@"id"] : nil;
+    if (!songID.length) {
+        fetchAnalysisFromCandidatesWithFallback(candidates, index + 1, maxTries, storefront, fallbackJSON, done);
+        return;
+    }
+    fetchAnalysisForSong(songID, storefront, ^(NSString *json) {
+        if (json.length) {
+            if (SGAnalysisJSONHasBeatGrid(json)) {
+                done(json);
+                return;
+            }
+            fetchAnalysisFromCandidatesWithFallback(candidates, index + 1, MIN(maxTries, index + 2),
+                                                    storefront, fallbackJSON ?: json, done);
+        } else {
+            fetchAnalysisFromCandidatesWithFallback(candidates, index + 1, maxTries, storefront, fallbackJSON, done);
+        }
+    });
+}
+
+static void fetchAnalysisFromCandidates(NSArray<NSDictionary *> *candidates, NSUInteger index, NSUInteger maxTries,
+                                        NSString *storefront, void (^done)(NSString *json)) {
+    fetchAnalysisFromCandidatesWithFallback(candidates, index, maxTries, storefront, nil, done);
+}
+
+// Main queue. Finds the song on Apple Music by ISRC (else a scored title/artist search) and returns the analysis JSON.
+void SGMotionSongAnalysis(NSString *isrc, NSString *title, NSString *artist, double durationMs, void (^done)(NSString *json)) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ SGMotionSongAnalysis(isrc, title, artist, durationMs, done); });
+        return;
+    }
+    setUp();
+    NSString *region = deviceStorefront();
+    NSString *cleanTitle = SGMotionSearchName(title ?: @"");
+    NSString *primaryArtist = artist ?: @"";
+    NSString *cleanTerm = [[@[primaryArtist, cleanTitle.length ? cleanTitle : (title ?: @"")] componentsJoinedByString:@" "]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSString *rawTerm = [[@[primaryArtist, title ?: @""] componentsJoinedByString:@" "]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+
+    void (^searchWithTerm)(NSString *, NSString *, BOOL, void (^)(NSString *)) =
+        ^(NSString *storefront, NSString *term, BOOL allowUSFallback, void (^cb)(NSString *)) {
+            if (!term.length) { cb(nil); return; }
+            searchInStorefront(storefront, @"songs", term, @"", YES, ^(NSArray *found, BOOL answered) {
+                NSArray<NSDictionary *> *ranked = rankedAnalysisCandidates(found, title, artist, durationMs, NO);
+                if (ranked.count) {
+                    fetchAnalysisFromCandidates(ranked, 0, 3, storefront, ^(NSString *json) {
+                        if (json.length || !allowUSFallback || [storefront isEqualToString:@"us"]) {
+                            cb(json);
+                            return;
+                        }
+                        searchInStorefront(@"us", @"songs", term, @"", YES, ^(NSArray *inUS, BOOL answeredInUS) {
+                            NSArray<NSDictionary *> *usRanked = rankedAnalysisCandidates(inUS, title, artist, durationMs, NO);
+                            fetchAnalysisFromCandidates(usRanked, 0, 3, @"us", cb);
+                        });
+                    });
+                    return;
+                }
+                if (!allowUSFallback || [storefront isEqualToString:@"us"]) {
+                    cb(nil);
+                    return;
+                }
+                searchInStorefront(@"us", @"songs", term, @"", YES, ^(NSArray *inUS, BOOL answeredInUS) {
+                    NSArray<NSDictionary *> *usRanked = rankedAnalysisCandidates(inUS, title, artist, durationMs, NO);
+                    fetchAnalysisFromCandidates(usRanked, 0, 3, @"us", cb);
+                });
+            });
+        };
+
+    void (^bySearch)(void) = ^{
+        searchWithTerm(region, cleanTerm, YES, ^(NSString *json) {
+            if (json.length || !rawTerm.length || [rawTerm isEqualToString:cleanTerm]) {
+                done(json);
+                return;
+            }
+            searchWithTerm(region, rawTerm, YES, done);
+        });
+    };
+
+    if (!isrc.length) { bySearch(); return; }
+    NSString *(^addressIn)(NSString *) = ^NSString *(NSString *storefront) {
+        return [NSString stringWithFormat:
+            @"https://amp-api.music.apple.com/v1/catalog/%@/songs?filter%%5Bisrc%%5D=%@&include=audio-analysis,flexml-analysis,genres&extend%%5Baudio-analysis%%5D=fades,loudnessCurve",
+            storefront, escaped(isrc)];
+    };
+    askCatalog(addressIn(region), @"data", YES, ^(NSArray *found, BOOL answered) {
+        NSArray<NSDictionary *> *ranked = rankedAnalysisCandidates(found, title, artist, durationMs, YES);
+        if (ranked.count) {
+            fetchAnalysisFromCandidates(ranked, 0, 3, region, ^(NSString *json) {
+                if (json.length) { done(json); return; }
+                if ([region isEqualToString:@"us"]) { bySearch(); return; }
+                askCatalog(addressIn(@"us"), @"data", YES, ^(NSArray *inUS, BOOL answeredInUS) {
+                    NSArray<NSDictionary *> *usRanked = rankedAnalysisCandidates(inUS, title, artist, durationMs, YES);
+                    fetchAnalysisFromCandidates(usRanked, 0, 3, @"us", ^(NSString *usJSON) {
+                        if (usJSON.length) done(usJSON);
+                        else bySearch();
+                    });
+                });
+            });
+            return;
+        }
+        if ([region isEqualToString:@"us"]) { bySearch(); return; }
+        askCatalog(addressIn(@"us"), @"data", YES, ^(NSArray *inUS, BOOL answeredInUS) {
+            NSArray<NSDictionary *> *usRanked = rankedAnalysisCandidates(inUS, title, artist, durationMs, YES);
+            fetchAnalysisFromCandidates(usRanked, 0, 3, @"us", ^(NSString *usJSON) {
+                if (usJSON.length) done(usJSON);
+                else bySearch();
+            });
+        });
+    });
+}
+
 #pragma mark - clearing
 
 void SGMotionCacheBytes(void (^done)(uint64_t bytes)) {

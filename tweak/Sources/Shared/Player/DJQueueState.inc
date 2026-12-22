@@ -318,7 +318,7 @@ static void drawAvatarInRow(UIView *row) {
     mine.image = sCardAvatar;
     mine.alpha = 1;
     art.alpha = 1;
-    // Never set hidden on Spotify's Encore stacks. Their reuse
+    // Never set hidden on Spotify's Encore stacks (AGENTS.md). Their reuse
     // restores the alpha recorded above, without altering the native stack.
     [art bringSubviewToFront:mine];
 }
@@ -641,7 +641,7 @@ static id queueWrapper(void) {
     SEL initWithPlayer = NSSelectorFromString(@"initWithPlayer:");
     if (![wrapperClass instancesRespondToSelector:initWithPlayer]) return nil;
     // init consumes its receiver, which ARC does not know through a cast objc_msgSend: both on void *, the result handed
-    // to ARC once.
+    // to ARC once (AGENTS.md).
     void *fresh = ((void *(*)(Class, SEL))objc_msgSend)(wrapperClass, @selector(alloc));
     void *made = fresh ? ((void *(*)(void *, SEL, id))objc_msgSend)(fresh, initWithPlayer, queuePlayer()) : NULL;
     return made ? CFBridgingRelease(made) : nil;

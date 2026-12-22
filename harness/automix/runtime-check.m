@@ -10,6 +10,7 @@
 #import "Shared/AutoMix/AutoMixTelemetry.h"
 #import "Shared/AutoMix/SGAutoMixDualDeckController.h"
 #import "Shared/AutoMix/AutoMixMetadataProvider.h"
+#import "Shared/AutoMix/SGAppleAutoMix.h"
 #import "Shared/Player/PlayerState.h"
 #import "../harness-fail.h"
 
@@ -118,6 +119,38 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks, void (^completion)(NSUI
 }
 NSString *SGAutoMixTrackFeatureLine(id track) { return nil; }
 NSString *SGAutoMixPairDiagnostics(id currentTrack, id nextTrack) { return nil; }
+static BOOL g_applePlannerAvailable;
+static BOOL g_appleCoreHooksInstalled;
+static BOOL g_appleCoreActive;
+static NSMutableDictionary<NSString *, SGAppleAutoMixPlanData *> *g_applePlans;
+static NSMutableSet<NSString *> *g_appleInjectedPairs;
+
+BOOL SGAppleAutoMixPlannerAvailable(void) { return g_applePlannerAvailable; }
+BOOL SGAppleAutoMixCoreHooksInstalled(void) { return g_appleCoreHooksInstalled; }
+void SGAppleAutoMixInstallCoreHooks(void) {}
+void SGAppleAutoMixCoreSetActive(BOOL active) { g_appleCoreActive = active; }
+BOOL SGAppleAutoMixCoreHasInjectedPair(NSString *fromURI, NSString *toURI) {
+    if (!fromURI.length || !toURI.length) return NO;
+    return [g_appleInjectedPairs containsObject:[NSString stringWithFormat:@"%@|%@", fromURI, toURI]];
+}
+NSString *SGAppleAutoMixCoreDiagnosticsSummary(void) { return @"Core AutomixAuto hooks: fixture"; }
+SGAppleAutoMixPlanData *SGAppleAutoMixCachedPlan(NSString *fromURI, NSString *toURI) {
+    if (!fromURI.length || !toURI.length) return nil;
+    return g_applePlans[[NSString stringWithFormat:@"%@|%@", fromURI, toURI]];
+}
+BOOL SGAppleAutoMixHasCachedPlan(NSString *fromURI, NSString *toURI) {
+    return SGAppleAutoMixCachedPlan(fromURI, toURI) != nil;
+}
+BOOL SGAppleAutoMixHasAnyCachedPlan(void) { return g_applePlans.count > 0; }
+void SGAppleAutoMixClearPlans(void) { [g_applePlans removeAllObjects]; }
+void SGAppleAutoMixPlanPair(NSDictionary *fromInfo, NSDictionary *toInfo,
+                            void (^completion)(SGAppleAutoMixPlanData *plan, NSString *reason)) {
+    if (completion) completion(nil, @"fixture");
+}
+void SGAppleAutoMixPreplanPair(NSDictionary *fromInfo, NSDictionary *toInfo,
+                               void (^completion)(SGAppleAutoMixPlanData *plan)) {
+    if (completion) completion(nil);
+}
 
 #pragma mark - preferences and original-settings baseline
 
@@ -321,6 +354,11 @@ static void resetScenario(void) {
     g_shuffleOrderChanged = g_shuffleHasSignals = NO;
     g_shuffleFetchCalls = g_shuffleComputeCalls = 0;
     g_losslessFiles = [NSMutableDictionary dictionary];
+    g_applePlans = [NSMutableDictionary dictionary];
+    g_appleInjectedPairs = [NSMutableSet set];
+    g_applePlannerAvailable = NO;
+    g_appleCoreHooksInstalled = NO;
+    g_appleCoreActive = NO;
     g_clash = NO;
     g_adaptiveSeconds = 0;
     g_state = nil;
@@ -669,6 +707,71 @@ int main(void) {
         check([SGAutoMixStatus() containsString:@"outside selected music contexts"],
               [NSString stringWithFormat:@"AutoMix does not write Spotify preferences in a context switched off (status=%@)",
                SGAutoMixStatus()]);
+
+        // 11. Apple Music Beat-matched core hook integration, priority over Dual-Deck, shrunk duration window, and fallback.
+        resetScenario();
+        g_applePlannerAvailable = YES;
+        g_appleCoreHooksInstalled = YES;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMixDualDeck];
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMix];
+        SGAutoMixApply(YES);
+        NSDictionary *appleTransition = @{
+            @"summary": @{ @"outgoingSongTimeRange": @[@187.113, @192.040], @"incomingSongTimeRange": @[@4.555, @9.970] },
+            @"schedule": @{ @"continuous": @{ @"_0": @{
+                @"outgoingSongSchedule": @{
+                    @"startPlaybackSongTime": @187.113,
+                    @"playbackTransitionTimeRange": @[@0, @4.927],
+                    @"automations": @[
+                        @{ @"parameter": @{ @"styleParameterID": @"ts_rate" }, @"points": @[@{ @"songTime": @187.113, @"value": @1.0 }] },
+                        @{ @"parameter": @{ @"styleParameterID": @"out_gain" }, @"points": @[@{ @"songTime": @187.113, @"value": @1.0 }, @{ @"songTime": @192.040, @"value": @0.0 }] },
+                    ],
+                },
+                @"incomingSongSchedule": @{
+                    @"startPlaybackSongTime": @4.555,
+                    @"playbackTransitionTimeRange": @[@0, @4.927],
+                    @"automations": @[
+                        @{ @"parameter": @{ @"styleParameterID": @"ts_rate" }, @"points": @[@{ @"songTime": @4.555, @"value": @1.0989 }] },
+                        @{ @"parameter": @{ @"styleParameterID": @"out_gain" }, @"points": @[@{ @"songTime": @4.555, @"value": @0.0 }, @{ @"songTime": @9.970, @"value": @1.0 }] },
+                    ],
+                },
+            } } },
+        };
+        SGAppleAutoMixPlanData *applePlan = SGAppleAutoMixPlanFromTransition(appleTransition, 66.0, 133.0, 198840.0, 208800.0);
+        g_applePlans[@"spotify:track:am1|spotify:track:am2"] = applePlan;
+        [g_appleInjectedPairs addObject:@"spotify:track:am1|spotify:track:am2"];
+        g_losslessFiles[@"spotify:track:am2"] = @"/tmp/automix-b.flac";
+        // Simulate Spotify shrinking state.duration down to outStart (187.1 s) after AutomixAuto injects the plan,
+        // while track.metadata[@"duration"] retains the full 198840 ms length.
+        g_state = state(@"spotify:track:am1", @"spotify:track:am2", playlist, 187.1, 10, 1);
+        g_state.track.metadata = @{ @"title": @"Stop The Wedding!", @"duration": @"198840" };
+        SGAutoMixPlayerStateChanged(g_state);
+        check(g_appleCoreActive == YES && g_prefs.automix == YES && g_prefs.crossfade == NO &&
+              g_dualArmCalls == 0 && [SGAutoMixStatus() hasPrefix:@"Tier 1 · Apple beat-matched"],
+              [NSString stringWithFormat:@"Apple beat-matched plan activates core AutomixAuto and takes priority over Dual-Deck (core=%d prefs=%d/%d dual=%ld status=%@)",
+               g_appleCoreActive, g_prefs.automix, g_prefs.crossfade, (long)g_dualArmCalls, SGAutoMixStatus()]);
+        double amStart = 0, amEnd = 0;
+        NSString *amNext = nil;
+        BOOL amHasWindow = SGAutoMixMixWindow(&amStart, &amEnd, &amNext);
+        check(amHasWindow && fabs(amStart - 187.113) < 0.005 && fabs(amEnd - 192.040) < 0.005 &&
+              [amNext isEqualToString:@"Next"],
+              [NSString stringWithFormat:@"SGAutoMixMixWindow uses full metadata duration when Spotify shrinks state.duration to outStart (has=%d %.3f..%.3f)",
+               amHasWindow, amStart, amEnd]);
+        SGAutoMixSetStyle(SGAutoMixCrossfade);
+        check(g_appleCoreActive == NO && g_prefs.automix == NO && g_prefs.crossfade == YES,
+              @"switching to Crossfade deactivates Apple core AutomixAuto hooks");
+        SGAutoMixSetStyle(SGAutoMixBeatMatched);
+        // Unplanned pair falls back cleanly to Crossfade even when core hooks are armed.
+        g_state = state(@"spotify:track:am3", @"spotify:track:am4", playlist, 200, 10, 2);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(g_appleCoreActive == YES && g_prefs.automix == NO && g_prefs.crossfade == YES &&
+              [SGAutoMixStatus() hasPrefix:@"Tier 3A"],
+              @"unplanned pair degrades cleanly to Tier 3A crossfade fallback");
+        // Missing core hooks (unsupported Spotify build) degrades cleanly without activating core hooks.
+        g_appleCoreHooksInstalled = NO;
+        g_state = state(@"spotify:track:am1", @"spotify:track:am2", playlist, 198.84, 10, 3);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(g_appleCoreActive == NO && g_dualArmCalls == 1 && g_dualActive,
+              @"when Spotify core hooks are not installed, runtime degrades to Dual-Deck/Crossfade without stalling");
 
         // Leave pending timers harmless for the rest of the process.
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMix];

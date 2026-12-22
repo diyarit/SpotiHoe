@@ -524,7 +524,7 @@ static void lookNow(void) {
         [player playerStateDidReport:SGPlayerState()];
     }];
     // A translation saved while the player is paused has no tick to pick it up (Shared/LyricsTranslation).
-    // Heard on the writing thread and handed to main without waiting.
+    // Heard on the writing thread and handed to main without waiting (AGENTS.md).
     for (NSNotificationName name in @[SGLyricsTranslationSavedNotification, SGLyricsTranslationsDidChangeNotification]) {
     [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {
@@ -559,7 +559,7 @@ static void lookNow(void) {
     }];
     }
     // The lyrics' delay applies at once, and moves the next change. Every write in the app posts this, so it is
-    // compared on the writing thread and handed to main without waiting only when it moved.
+    // compared on the writing thread and handed to main without waiting only when it moved (AGENTS.md).
     static _Atomic NSInteger delay;
     atomic_store(&delay, SGKaraokeDelayMs());
     static _Atomic NSInteger rowMode;

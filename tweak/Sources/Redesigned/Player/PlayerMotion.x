@@ -937,7 +937,7 @@ static void lifecycleChanged(NSNotificationName name) {
     sg_videos = [NSHashTable weakObjectsHashTable];
     // Here rather than on the clip's view, which is gone while they hold it off: the track is walked again
     // as these conditions change. Power and thermal state can be reported off the main thread, which must not wait for main
-    // So the observer takes it where it is posted and hops.
+    // (AGENTS.md), so the observer takes it where it is posted and hops.
     __block BOOL allowed = motionAllowed();
     for (NSNotificationName name in @[NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification,
                                       UIAccessibilityReduceMotionStatusDidChangeNotification]) {

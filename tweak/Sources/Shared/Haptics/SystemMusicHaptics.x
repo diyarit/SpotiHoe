@@ -341,7 +341,7 @@ static SGNativeMusicHaptics *systemHaptics(void) {
         SGAddPlayerStateObserver(native);
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         void (^changed)(NSNotification *) = ^(NSNotification *note) { [native refreshSystemFollowingTrack:NO]; };
-        // iOS's own may come from any thread: heard there and handed to main without waiting.
+        // iOS's own may come from any thread: heard there and handed to main without waiting (AGENTS.md).
         void (^changedFromAnywhere)(NSNotification *) = ^(NSNotification *note) {
             dispatch_async(dispatch_get_main_queue(), ^{ [native refreshSystemFollowingTrack:NO]; });
         };

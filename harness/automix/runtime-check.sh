@@ -12,6 +12,7 @@ xcrun clang -target $(uname -m)-apple-ios17.0-macabi -isysroot "$SDK" \
     -I"$SRC" -I"$SRC/Shared/AutoMix" -I"$HERE/.." \
     "$HERE/runtime-check.m" "$OUT/AutoMix.gen.m" "$SRC/Shared/AutoMix/AutoMixRuntime.m" \
     "$SRC/Shared/AutoMix/AutoMixModel.m" "$SRC/Shared/AutoMix/SGTransitionFacts.m" \
+    "$SRC/Shared/AutoMix/SGAppleAutoMixMetadata.m" \
     "$SRC/Shared/AdBlock/Protobuf.m" \
     -framework UIKit -framework Foundation -framework CoreGraphics -o "$OUT/automix-runtime-check"
 "$OUT/automix-runtime-check"

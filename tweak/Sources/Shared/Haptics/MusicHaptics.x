@@ -747,7 +747,7 @@ void SGMusicHapticsWatchTaps(void (^watcher)(float intensity)) {
         atomic_store(&sg_active, false);
         updateListening();
     }];
-    // Posted on the audio session's thread: a main-queue observer would make it wait for main.
+    // Posted on the audio session's thread: a main-queue observer would make it wait for main (AGENTS.md).
     [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         BOOL interrupted = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
         atomic_store(&sg_interrupted, interrupted);

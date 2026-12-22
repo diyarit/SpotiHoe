@@ -120,7 +120,7 @@ static void arm(void) {
         SGAddPlayerStateObserver(observer);
         atomic_store(&sg_appliedStar, SGHidden(SGKeyLockScreenStar));
         atomic_store(&sg_appliedArtwork, SGLockScreenArtwork());
-        // Heard on the writing thread and handed to main without waiting.
+        // Heard on the writing thread and handed to main without waiting (AGENTS.md).
         [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) {
             SGPrefsChanged();

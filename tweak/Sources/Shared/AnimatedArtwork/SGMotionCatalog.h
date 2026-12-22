@@ -37,3 +37,5 @@ void SGMotionArtistArtwork(NSString *artist, NSArray<NSString *> *titles, CGFloa
                           BOOL photo, BOOL motion, void (^done)(UIImage *photo, NSURL *file, SGMotionArtistArtworkOutcome outcome));
 // New release rows may re-evaluate a NeedsEvidence result. Metadata failures are
 // not cached: a new page can retry them. Finished includes failed asset attempts.
+// AutoMix: Apple Music audio/flex analysis JSON for a track. Main queue.
+void SGMotionSongAnalysis(NSString *isrc, NSString *title, NSString *artist, double durationMs, void (^done)(NSString *json));

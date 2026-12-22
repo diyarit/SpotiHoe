@@ -1,0 +1,34 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+install-name: '/System/Library/PrivateFrameworks/_SonicKit_MusicKit.framework/_SonicKit_MusicKit'
+current-version: 1
+compatibility-version: 1
+swift-abi-version: 7
+exports:
+  - targets: [ arm64-ios ]
+    symbols:
+      - '_$s015_SonicKit_MusicB9_Packages10TransitionVMa'
+      - '_$s015_SonicKit_MusicB9_Packages10TransitionVMn'
+      - '_$s015_SonicKit_MusicB9_Packages10TransitionVSEAAMc'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV10transition4from2to8criterias6ResultOyAA0E0VAC13FailureReasonOGAC4SongV_ApC8CriteriaVtKF'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13configurationA2C13ConfigurationV_tKcfC'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13ConfigurationV7defaultAEvgZ'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13ConfigurationVMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13FailureReasonOMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13FailureReasonOMn'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV2id8duration8analysis7contextA2E2IDV_SdSgAE8AnalysisOSgAE7ContextVSgtKcfC'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV2IDVMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV2IDVyAGSScfC'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV7ContextVMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV7ContextVMn'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOMn'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOSeAAMc'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOSEAAMc'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongVMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongVMn'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV8CriteriaV7defaultAEvgZ'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerV8CriteriaVMa'
+      - '_$s015_SonicKit_MusicB9_Packages17TransitionPlannerVMa'
+...

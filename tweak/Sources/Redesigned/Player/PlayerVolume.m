@@ -140,7 +140,7 @@ static void runVolumeOnMain(dispatch_block_t work) {
             for (SGRVolumeRow *row in sg_liveVolumeRows.allObjects) [row appDidBecomeActiveWithRouteDirty:routeDirty];
         });
     }];
-    // Posted off the main thread: queue nil, then main. A new route (CarPlay) may hide or bring back
+    // Posted off the main thread (AGENTS.md): queue nil, then main. A new route (CarPlay) may hide or bring back
     // MPVolumeView's slider.
     [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         if (atomic_load(&sg_volumeAppResigned)) {

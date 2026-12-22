@@ -131,7 +131,7 @@ __attribute__((constructor)) static void installParent(void) {
     sg_parentID = plistBundleID();
     if (!sg_parentID || !parentNeeded() || !loadMediaRemote()) return;
     // queue:nil, then main: both notifications are posted by whoever posts them, and main may be waiting on
-    // Spotify's CoreThread at launch.
+    // Spotify's CoreThread at launch (AGENTS.md).
     [NSNotificationCenter.defaultCenter addObserverForName:SGNowPlayingInfoDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{ tryBind(); });
     }];

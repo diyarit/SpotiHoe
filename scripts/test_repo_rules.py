@@ -25,7 +25,7 @@ class RepoRulesTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        docs = {name: "" for name in ("README.md", "BUILD.md", "FEATURES.md", "COMPATIBILITY.md", "CHANGELOG.md")}
+        docs = {name: "" for name in ("README.md", "AGENTS.md", "BUILD.md", "FEATURES.md", "COMPATIBILITY.md", "CHANGELOG.md")}
         for file, text in {ONBOARDING: VERSIONS, "Makefile": IPA, "version.txt": "1.2.3-beta.1\n",
                            TABLE.format("en.lproj"): "", **docs}.items():
             self.write(file, text)
@@ -100,19 +100,19 @@ class RepoRulesTests(unittest.TestCase):
         valid = ('[guide](docs/a%20guide.md#build) [web](https://example.org/guide) [here](#build)\n'
                  '<a href="docs/a%20guide.md">guide</a> [email](mailto:guide@example.org)\n'
                  '`[example](missing.md)`')
-        for file in ("README.md", "README.md", "BUILD.md"):
+        for file in ("README.md", "README.md", "AGENTS.md"):
             self.mutations(file, valid, (1, valid.replace("docs/a%20guide.md#build", "docs/removed.md")),
                            (2, valid.replace('href="docs/a%20guide.md"', 'href="docs/"')))
 
     def test_footnote_checks_inline_link_not_introductory_prose(self):
-        doc = "Build instructions.[^build]\n\n[^build]: See [developer guide](BUILD.md)."
-        self.mutations("README.md", doc, (3, doc.replace("BUILD.md", "docs/tweaks.md")))
+        doc = "Build instructions.[^build]\n\n[^build]: See [developer guide](AGENTS.md)."
+        self.mutations("README.md", doc, (3, doc.replace("AGENTS.md", "docs/tweaks.md")))
 
     def test_markdown_checks_reference_destinations_outside_code_fences(self):
         for fence in ("~~~", "```"):
             doc = (f"{fence}md\n[guide](docs/tweaks.md)\n[unused]: <docs/tweaks.md>\n{fence}\n"
-                   "[build notes][guide]\n  [guide]: <BUILD.md>")
-            self.mutations("README.md", doc, (6, doc.replace("<BUILD.md>", "docs/tweaks.md")))
+                   "[build notes][guide]\n  [guide]: <AGENTS.md>")
+            self.mutations("README.md", doc, (6, doc.replace("<AGENTS.md>", "docs/tweaks.md")))
 
     def test_layers_resolve_relative_and_include_root_names(self):
         self.mutations(SRC + "Native/Player/Look.x", '#import "../../Shared/Player/SpeedPitch.h"',

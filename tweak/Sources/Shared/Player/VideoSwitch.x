@@ -5,7 +5,7 @@
 // the chips are FloatingElementsUnit's (Redesigned/Player/PlayerLyrics.x), a unit of Spotify's player
 // that both looks keep. Remove the chip on every layout pass where it is found: Spotify can restore
 // its alpha with its own fades or re-add it later. Detaching it also removes its touches and VoiceOver
-// presence, without setting hidden on Spotify's stacks.
+// presence, without setting hidden on Spotify's stacks (AGENTS.md).
 #import "Core/SGCore.h"
 #import "PlayerSettings.h"
 #import "Settings/SGModPage.h"

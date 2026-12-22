@@ -720,7 +720,7 @@ DOC_LINK = re.compile(r"^ {0,3}(?P<fence>(?P<mark>[`~])(?P=mark){2,})[^\n]*\n"
 
 
 def documentation_links(root, error):
-    for name in ("README.md", "BUILD.md", "FEATURES.md", "COMPATIBILITY.md", "CHANGELOG.md"):
+    for name in ("README.md", "AGENTS.md", "BUILD.md", "FEATURES.md", "COMPATIBILITY.md", "CHANGELOG.md"):
         path = root / name
         if not path.is_file():
             error(name, 1, "missing documentation file")

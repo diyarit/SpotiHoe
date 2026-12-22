@@ -60,6 +60,18 @@ spotihoe_FRAMEWORKS += Vision
 # Runtime swizzling instead of Substrate so the dylib has no extra dependency inside the IPA.
 spotihoe_LOGOS_DEFAULT_GENERATOR := internal
 
+# Apple's private TransitionPlanner Swift module: the shadow interface is compiled into a
+# .swiftmodule only (never linked), and the tweak weak-links the system framework so the
+# real types/conformances come from iOS at runtime.
+SG_SONICKIT_MODULE_DIR := $(CURDIR)/.theos/obj/sonickit-module
+SG_SONICKIT_MODULE := $(SG_SONICKIT_MODULE_DIR)/_SonicKit_MusicKit_Packages.swiftmodule
+spotihoe_SWIFTFLAGS := -I$(SG_SONICKIT_MODULE_DIR)
+spotihoe_LDFLAGS += -F$(THEOS_PROJECT_DIR)/Frameworks -weak_framework _SonicKit_MusicKit
+spotihoe.all.tweak.variables: $(SG_SONICKIT_MODULE)
+$(SG_SONICKIT_MODULE): $(THEOS_PROJECT_DIR)/Support/SonicKitInterface.swift
+	@mkdir -p "$(SG_SONICKIT_MODULE_DIR)"
+	@xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -enable-library-evolution -parse-as-library -emit-module -module-name _SonicKit_MusicKit_Packages -emit-module-path "$(SG_SONICKIT_MODULE)" "$(THEOS_PROJECT_DIR)/Support/SonicKitInterface.swift"
+
 # The audio effects' third-party C (vendor/audio: libbs2b, WDL's EEL2) is built by its own Makefile into a
 # static library with its own flags, out of this one's -Werror and with its symbols hidden, into
 # vendor/audio/build/ios/, which `clean` leaves alone and later builds only update. Listed as an object file
