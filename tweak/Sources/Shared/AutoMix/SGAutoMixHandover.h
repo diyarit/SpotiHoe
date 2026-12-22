@@ -18,7 +18,8 @@ static const float  kSGAutoMixHandoverMinNCC           = 0.72f;
 static const float  kSGAutoMixHandoverMinSidelobeRatio = 1.35f;
 static const double kSGAutoMixHandoverMicroFadeSec     = 0.010;
 static const double kSGAutoMixHandoverFallbackFadeSec  = 0.120;
-static const double kSGAutoMixHandoverMaxCoastSec      = 0.450;
+// Long enough for the 600 ms window + 100 ms template capture and the match itself before the fallback fade.
+static const double kSGAutoMixHandoverMaxCoastSec      = 0.750;
 static const double kSGAutoMixHandoverAbortFadeSec     = 0.015;
 
 typedef struct SGAutoMixHandoverMatch {

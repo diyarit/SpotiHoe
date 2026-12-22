@@ -1584,22 +1584,25 @@ static void run(void) {
 #import "../animated-covers/fixtures.inc"
 #endif
 @implementation QueueApp
-#ifdef EXTRA_COVERS_FIXTURE
 - (UIWindow *)window { return window; }
-#endif
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     window.rootViewController = [UIViewController new];
     [window makeKeyAndVisible];
-#ifdef EXTRA_COVERS_FIXTURE
-    [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) { checkExtraCovers(); }];
-#else
-    [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) { run(); }];
-#endif
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         HARNESS_FAIL(@"queue checks did not finish");
     });
     return YES;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+#ifdef EXTRA_COVERS_FIXTURE
+    checkExtraCovers();
+#else
+    run();
+#endif
 }
 @end
 int main(int argc, char **argv) {

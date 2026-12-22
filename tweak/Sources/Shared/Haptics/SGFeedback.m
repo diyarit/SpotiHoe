@@ -67,6 +67,18 @@ void SGPrepareFeedback(SGFeedback feedback) {
     [generatorFor(tapAtStrength(feedback).style) prepare];
 }
 
+void SGPlayTabTapFeedback(void) {
+    if (!SGEnabled(SGKeyHapticsTabs)) return;
+    static CFTimeInterval last;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - last < 0.08) return;
+    last = now;
+    static UIImpactFeedbackGenerator *generator;
+    if (!generator) generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [generator impactOccurred];
+    SGLog(@"haptics: tab tap");
+}
+
 // The hardware buttons' sixteen steps, with hysteresis so resting a finger on a boundary does not chatter.
 static const CGFloat kVolumeSteps = 16, kVolumeHysteresis = 0.004;
 

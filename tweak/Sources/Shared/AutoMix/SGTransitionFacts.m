@@ -186,11 +186,11 @@ void SGAutoMixRefreshTransition(void) {
     BOOL settingsKnown = SGTransitionSettingsRead(&settings);
     SGTransitionFacts *facts = nil;
 
-    BOOL playlistLocalEligible = settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
+    BOOL localEligible = settingsKnown && SGPlayerPlaybackIsLocal() && !state.options.repeatingTrack &&
         (settings.automix || (settings.crossfade && settings.milliseconds > 0)) &&
-        fromURI.length && toURI.length && [SGURIString(state.contextURI) hasPrefix:@"spotify:playlist:"];
+        fromURI.length && toURI.length && SGAutoMixContextAllowed(SGURIString(state.contextURI));
     SGTransitionFacts *derivedNative = nil;
-    if (playlistLocalEligible && settings.automix) {
+    if (localEligible && settings.automix) {
         NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);
         BOOL samePair = same(sg_identity[0], fromURI) && same(sg_identity[1], fromUID) &&
             same(sg_identity[2], toURI) && same(sg_identity[3], toUID);
@@ -223,7 +223,7 @@ void SGAutoMixRefreshTransition(void) {
                [sg_engineOverride.fromURI isEqualToString:fromURI] &&
                [sg_engineOverride.toURI isEqualToString:toURI]) {
         facts = sg_engineOverride;
-    } else if (playlistLocalEligible) {
+    } else if (localEligible) {
         NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);
         BOOL samePair = same(sg_identity[0], fromURI) && same(sg_identity[1], fromUID) &&
             same(sg_identity[2], toURI) && same(sg_identity[3], toUID);

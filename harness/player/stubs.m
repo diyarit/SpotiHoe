@@ -293,6 +293,8 @@ void SGRHarnessPlayFrom(NSInteger ms) { SGKaraokeSeek(ms); }
 @end
 void SGLyricsMeaningsFor(NSString *trackID, NSArray<SGKaraokeLine *> *lines,
                          void (^done)(NSDictionary<NSNumber *, NSArray<SGLyricsMeaning *> *> *byLine)) {}
+NSNotificationName const SGLyricsMeaningMarkersDidChangeNotification = @"spotihoe.lyricsMeaningMarkersDidChange";
+BOOL SGLyricsMeaningMarkersShown(void) { return NO; }
 
 // Apple's on-device translation (OnDeviceTranslation.swift, not built here) and the settings framework's
 // top controller: not part of the harness. The Gemini provider and saved translations are real files now.

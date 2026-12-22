@@ -70,6 +70,7 @@ BOOL SGFlag(NSString *key, BOOL fallback) {
     return [key isEqual:SGKeyLockScreenLyrics] ? getenv("LSL") != NULL : fallback;
 }
 BOOL SGEnabled(NSString *key) { return SGFlag(key, YES); }
+BOOL SGHidden(NSString *key) { return SGFlag(key, NO); }
 
 @implementation SPTPlayerTrack {
 @public

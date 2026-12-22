@@ -62,6 +62,8 @@ BOOL SGRHomeShortcutGlassStored(void);
 // Podcasts and audiobooks hidden when set, on Home (the Podcasts and Audiobooks chips of the filter menu, HomeHeader.x). Off
 // until switched on; applied live.
 #define SGRKeyHomeHidePodcasts @"spotihoe.redesign.home.hidePodcasts"
+// Chroma 1.3.0: New Music Friday and the other Friday shelves left off Home.
+#define SGRKeyHomeHideFriday @"spotihoe.redesign.home.hideFriday"
 // A shelf hidden when set: this prefix and the shelf's identity (SGRHomeShelfHideKey).
 #define SGRKeyHomeShelfHidePrefix @"spotihoe.redesign.home.hide.shelf."
 // The shelves seen lately: identity -> the date it was last on Home (HomeShelves.m).
@@ -81,6 +83,7 @@ NSString *SGRHomeShelfTitle(UIView *shelf);        // the heading's title alone 
 void SGRHomeNoteShelf(NSString *identity);         // seen on Home now
 NSArray<NSString *> *SGRHomeShelvesSeen(void);     // seen within 30 days, in the order first seen
 NSString *SGRHomeShelfHideKey(NSString *identity);
+BOOL SGRHomeFridayShelf(NSString *identity);
 BOOL SGRHomeShelfHidden(NSString *identity);
 NSString *SGRHomeTopPicksFrom(void);               // the identity stored under SGRKeyHomeTopPicksFrom, nil for the first shelf
 

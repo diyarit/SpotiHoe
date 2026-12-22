@@ -36,6 +36,10 @@
 // PlaylistHeader.x: use the playing track's Canvas or animated artwork in the playlist header, on until switched off.
 #define SGRKeyPlaylistAnimatedCover @"spotihoe.redesign.playlist.animatedCover"
 #define SGRPlaylistMotionDidChangeNotification @"spotihoe.redesign.playlist.animatedCover.didChange"
+// Chroma 1.3.0's Liked Songs page: the background behind Liked Songs, Off or one of four blue shades.
+#define SGRKeyLikedBackground @"spotihoe.redesign.liked.background"
+// Chroma 1.3.0: pulling a playlist down from its top opens Find. Off by default.
+#define SGRKeyPlaylistPullToFind @"spotihoe.redesign.playlist.pullToFind"
 UIViewController *SGRPlaylistSettingsPage(void);
 
 // The page's list (trees/clean/playlist/02.txt:23).
@@ -74,4 +78,10 @@ UIColor *SGRPlaylistResolvedColor(UIView *view);
 void SGRPlaylistSetArtwork(UIView *view, UIImage *image);
 // The page `view` is on has no cover to wait for (Liked Songs): shown now rather than after the field's limit.
 void SGRPlaylistShowPage(UIView *view);
+// PlaylistField.x. Marks the page as Liked Songs and gives its field the selected background shade (or the
+// neutral field when off); `SGRPlaylistRefreshLikedBackground` recolours open Liked Songs pages after a change.
+void SGRPlaylistSetLikedBackground(UIView *view, BOOL liked);
+void SGRPlaylistRefreshLikedBackground(void);
+// PlaylistFindSearch.x. Puts the keyboard up in the find page a pull down just opened.
+void SGRPlaylistPullFindFocus(void);
 CGFloat SGRPlaylistRestingOffset(UIScrollView *list);

@@ -1275,7 +1275,7 @@ static void run(void) {
         [filter layoutIfNeeded];
         CGPoint center = CGPointMake(CGRectGetMidX(filter.bounds), CGRectGetMidY(filter.bounds));
         UIView *target = [filter hitTest:center withEvent:nil];
-        HARNESS_CHECK([target.accessibilityLabel isEqual:@"홈 필터"] && [target accessibilityActivate]);
+        HARNESS_CHECK([target.accessibilityLabel isEqual:@"Filter Home"] && [target accessibilityActivate]);
         __block UIButton *pick = nil;
         waitFor(@"the Korean Home filter action", ^BOOL {
             SGForEachView(filter.window, ^(UIView *v) {

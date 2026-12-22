@@ -264,6 +264,7 @@ void SGRPlayFeedback(NSInteger feedback) {}
 void SGRPlayerMotionLineMoved(void) {}
 void SGRPlayerOpenPreviewLyrics(UIView *preview) {}
 SGModRow *SGHideRow(NSString *title, NSString *subtitle, NSString *key) { return nil; }
+SGModRow *SGSwitchRow(NSString *title, NSString *subtitle, NSString *key) { return nil; }
 id SGChoiceRow(NSString *title, NSString *subtitle, NSString *key, NSArray *choices, NSInteger fallback) { return nil; }
 void SGPresentDark(UIViewController *controller) {}
 UIColor *SGRAccentColor(void) { return nil; }
@@ -480,7 +481,10 @@ void SGRRefreshGlass(UIView *shape) {}
 - (UIWindowScene *)windowScene {
     UIWindowScene *real = [super windowScene];
     if (_mockScene) {
-        if (!_mockScene.realScene && real) _mockScene.realScene = real;
+        if (!_mockScene.realScene) {
+            id active = UIApplication.sharedApplication.connectedScenes.anyObject;
+            _mockScene.realScene = real ?: ([active isKindOfClass:UIWindowScene.class] ? active : nil);
+        }
         return (UIWindowScene *)_mockScene;
     }
     return real;

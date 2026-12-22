@@ -109,7 +109,7 @@ static void ensureDiskMirrorLoadedAsync(void) {
         id obj = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         os_unfair_lock_lock(&sg_diskLock);
         if ([obj isKindOfClass:NSDictionary.class]) {
-            [sg_diskMirror addEntriesFromDictionary:obj];
+            for (id key in obj) if (!sg_diskMirror[key]) sg_diskMirror[key] = obj[key];
         }
         sg_diskReady = YES;
         os_unfair_lock_unlock(&sg_diskLock);
@@ -183,7 +183,56 @@ static double parseDouble(id value) {
     if (![value isKindOfClass:NSString.class]) return NAN;
     double n = NAN;
     NSScanner *sc = [NSScanner scannerWithString:value];
+    sc.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     return ([sc scanDouble:&n] && sc.isAtEnd) ? n : NAN;
+}
+
+// External BPM fields are whole musical tempos; refuse zero, missing and absurd values.
+static double parseTempo(id value) {
+    double bpm = parseDouble(value);
+    return (isfinite(bpm) && bpm >= 30.0 && bpm <= 300.0) ? bpm : NAN;
+}
+
+static NSString *foldForMatch(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || !text.length) return @"";
+    NSString *folded = [text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch
+                                                  locale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]];
+    NSArray<NSString *> *parts = [folded componentsSeparatedByCharactersInSet:[NSCharacterSet alphanumericCharacterSet].invertedSet];
+    NSMutableArray<NSString *> *words = [NSMutableArray array];
+    for (NSString *part in parts) if (part.length) [words addObject:part];
+    return [words componentsJoinedByString:@" "];
+}
+
+// Drop "(feat. ...)" / "[Remastered]" style tags so Spotify and Deezer titles line up; live/remix tags stay.
+static NSString *stripTitleExtras(NSString *title) {
+    if (![title isKindOfClass:NSString.class] || !title.length) return @"";
+    static NSRegularExpression *extras;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        extras = [NSRegularExpression regularExpressionWithPattern:@"[\\(\\[][^\\)\\]]*(feat\\.?|ft\\.?|with |remaster)[^\\)\\]]*[\\)\\]]"
+                                                           options:NSRegularExpressionCaseInsensitive error:nil];
+    });
+    return [extras stringByReplacingMatchesInString:title options:0 range:NSMakeRange(0, title.length) withTemplate:@""];
+}
+
+// Deezer's search is text-only: verify the returned row is the same song and artist before trusting its BPM.
+static BOOL deezerResultMatches(id result, SGAutoMixTrackFeatures *f) {
+    if (![result isKindOfClass:NSDictionary.class] || !f.title.length) return NO;
+    NSString *title = [result[@"title"] isKindOfClass:NSString.class] ? result[@"title"] : nil;
+    NSString *wantTitle = foldForMatch(stripTitleExtras(f.title));
+    NSString *gotTitle = foldForMatch(stripTitleExtras(title));
+    if (!wantTitle.length || ![wantTitle isEqualToString:gotTitle]) return NO;
+    if (!f.artistName.length) return YES;
+    id artistObj = result[@"artist"];
+    NSString *artist = [artistObj isKindOfClass:NSDictionary.class] && [artistObj[@"name"] isKindOfClass:NSString.class]
+        ? artistObj[@"name"] : nil;
+    NSString *wantArtist = foldForMatch(f.artistName), *gotArtist = foldForMatch(artist);
+    if (!wantArtist.length || !gotArtist.length) return NO;
+    if ([wantArtist isEqualToString:gotArtist]) return YES;
+    // Spotify may name every collaborator ("A, B") while Deezer names the primary artist only.
+    NSString *shorter = wantArtist.length <= gotArtist.length ? wantArtist : gotArtist;
+    NSString *longer = wantArtist.length <= gotArtist.length ? gotArtist : wantArtist;
+    return shorter.length >= 2 && [longer rangeOfString:shorter].location != NSNotFound;
 }
 
 static NSString *camelotForKeyMode(NSInteger key, NSInteger mode) {
@@ -236,8 +285,8 @@ static void saveFeaturesToMemoryAndDisk(SGAutoMixTrackFeatures *f) {
 
 static void hydrateFromDiskEntry(SGAutoMixTrackFeatures *f, NSDictionary *entry) {
     if (![entry isKindOfClass:NSDictionary.class]) return;
-    double bpm = parseDouble(entry[@"bpm"]);
-    if (!isfinite(bpm) || bpm <= 0) return;
+    double bpm = parseTempo(entry[@"bpm"]);
+    if (!isfinite(bpm)) return;
     f.fadeOutTempoBPM = bpm;
     f.fadeInTempoBPM = bpm;
     f.musicalKey = entry[@"key"] ? [entry[@"key"] integerValue] : -1;
@@ -333,8 +382,8 @@ static void asyncGETJSON(NSURL *url, NSTimeInterval timeout, void (^completion)(
 
 static void applyReccoEntry(SGAutoMixTrackFeatures *f, NSDictionary *entry) {
     if (!f || ![entry isKindOfClass:NSDictionary.class]) return;
-    double tempo = parseDouble(entry[@"tempo"]);
-    if (!isfinite(tempo) || tempo <= 0) return;
+    double tempo = parseTempo(entry[@"tempo"]);
+    if (!isfinite(tempo)) return;
     f.fadeOutTempoBPM = tempo;
     f.fadeInTempoBPM = tempo;
     double keyD = parseDouble(entry[@"key"]);
@@ -425,17 +474,24 @@ void SGAutoMixAsyncFetchDeezerOne(SGAutoMixTrackFeatures *f, void (^completion)(
 
     asyncGETJSON(searchURL, 2.5, ^(id searchJSON) {
         NSArray *data = [searchJSON isKindOfClass:NSDictionary.class] ? searchJSON[@"data"] : nil;
-        NSDictionary *first = ([data isKindOfClass:NSArray.class] && data.count) ? data.firstObject : nil;
-        NSNumber *dzID = [first isKindOfClass:NSDictionary.class] ? first[@"id"] : nil;
-        if (![dzID isKindOfClass:NSNumber.class]) {
+        id first = ([data isKindOfClass:NSArray.class] && data.count) ? data.firstObject : nil;
+        if (!deezerResultMatches(first, f)) {
+            if (completion) completion(NO);
+            return;
+        }
+        id rawID = first[@"id"];
+        NSString *dzID = [rawID isKindOfClass:NSNumber.class] ? [(NSNumber *)rawID stringValue]
+            : ([rawID isKindOfClass:NSString.class] ? rawID : nil);
+        NSCharacterSet *notDigits = [NSCharacterSet decimalDigitCharacterSet].invertedSet;
+        if (!dzID.length || [dzID rangeOfCharacterFromSet:notDigits].location != NSNotFound) {
             if (completion) completion(NO);
             return;
         }
         NSURL *trackURL = [NSURL URLWithString:[NSString stringWithFormat:@"https://api.deezer.com/track/%@", dzID]];
         asyncGETJSON(trackURL, 2.5, ^(id trJSON) {
-            if ([trJSON isKindOfClass:NSDictionary.class]) {
-                double bpm = parseDouble(trJSON[@"bpm"]);
-                if (isfinite(bpm) && bpm > 0) {
+            if (deezerResultMatches(trJSON, f)) {
+                double bpm = parseTempo(trJSON[@"bpm"]);
+                if (isfinite(bpm)) {
                     f.fadeOutTempoBPM = bpm;
                     f.fadeInTempoBPM = bpm;
                     f.source = @"deezer";
@@ -667,14 +723,14 @@ NSInteger SGAutoMixAdaptiveBlendSeconds(id currentTrack, id nextTrack, NSInteger
         NSInteger secs = (NSInteger)llround(barSec * targetBars);
         if (secs > 10) secs = (NSInteger)llround(barSec * 2.0);
         if (secs > 10) secs = (NSInteger)llround(barSec);
-        secs = MAX(3, MIN(MIN(10, cap), secs));
+        secs = MIN(cap, MAX(3, MIN(10, secs)));
         if (outReason) {
             *outReason = harmonic ? @"bar-aligned · harmonic match" : @"bar-aligned · tempo match";
         }
         return secs;
     }
     if (delta <= 0.08 && !dissonantKey) {
-        NSInteger secs = MAX(3, MIN(MIN(8, cap), (NSInteger)llround(barSec * 2.0)));
+        NSInteger secs = MIN(cap, MAX(3, MIN(8, (NSInteger)llround(barSec * 2.0))));
         if (outReason) *outReason = @"bar-aligned · close tempo";
         return secs;
     }

@@ -23,6 +23,13 @@
 #define SGKeyAutoMixPreserveQueue @"spotihoe.automix.preserveQueue"
 #define SGKeyAutoMixEchoOut @"spotihoe.automix.echoOut"
 #define SGKeyAutoMixDualDeck @"spotihoe.automix.dualDeck"
+// Where AutoMix applies (Chroma's Where section): contexts it runs in, and whether queued/autoplay songs join in.
+#define SGKeyAutoMixPlaylists @"spotihoe.automix.playlists"
+#define SGKeyAutoMixLikedSongs @"spotihoe.automix.likedsongs"
+#define SGKeyAutoMixAlbums @"spotihoe.automix.albums"
+#define SGKeyAutoMixRadio @"spotihoe.automix.radio"
+#define SGKeyAutoMixQueue @"spotihoe.automix.queue"
+#define SGKeyAutoMixAutoplay @"spotihoe.automix.autoplay"
 
 extern NSNotificationName const SGAutoMixStatusDidChangeNotification;
 
@@ -78,9 +85,16 @@ NSDictionary<NSString *, NSString *> *SGAutoMixProductStateValues(void);
 NSString *SGAutoMixProductStateValue(NSString *key);
 NSData *SGAutoMixConfiguration(NSData *configuration);
 
+// The settings Spotify had before AutoMix wrote its style, kept in SGKeyAutoMixSaved while the switch is on.
+BOOL SGAutoMixOriginalTransitionSettings(SGTransitionSettings *settings);
+// Bracketing AutoMix's own writes keeps the setter hook from recording them as edits from Spotify's page.
+void SGAutoMixBeginInternalPreferencesWrite(void);
+void SGAutoMixEndInternalPreferencesWrite(void);
+
 void SGAutoMixPreferencesAvailable(id preferences);
 void SGAutoMixPreferenceChanged(id preferences, NSString *key, id value);
 void SGAutoMixPlayerStateChanged(id state);
+void SGAutoMixPlayerReported(id state);
 void SGAutoMixPlayerAvailable(id player);
 BOOL SGAutoMixApplyCurrentPlayback(void);
 BOOL SGAutoMixPreviewTransition(void);

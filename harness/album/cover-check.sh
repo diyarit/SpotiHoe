@@ -40,6 +40,14 @@ hero() {
 <key>CFBundleIdentifier</key><string>app.spotihoe.harness.album-cover-hero</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 </dict></plist>
@@ -66,7 +74,7 @@ PLIST
         python3 "$HERE/cover-mutation.py" "$dir/gen/AlbumHeader.m" seams "$baseline"
     fi
     $CC -DSGR_COVER_BASELINE="$baseline" -I"$SRC" -I"$SRC/Redesigned/Album" -I"$SRC/Redesigned/Kit" -I"$dir/gen" \
-        "$HERE/cover-hero-check.m" "$HERE/stubs.m" "$dir"/gen/*.m $cover $clip $menu \
+        "$HERE/cover-hero-check.m" "$HERE/../scene.m" "$HERE/stubs.m" "$dir"/gen/*.m $cover $clip $menu \
         "$SRC/Redesigned/Kit/SGRPlayingBarsView.m" "$HERE/../shared/bars-player.m" \
         "$SRC"/Core/SGLog.m "$SRC"/Core/SGPrefs.m "$SRC"/Core/SGViewTree.m "$SRC"/Core/SG*Glass*.m "$SRC"/Core/SGFileHash.m \
         "$SRC"/Core/SGBackdrop.m "$SRC"/Core/SGFlagForce.m "$SRC"/Core/SGUIMode.m "$HERE/../page-style-with-presenter-stubs.m" \

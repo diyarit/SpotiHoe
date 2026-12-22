@@ -22,7 +22,38 @@
 NSString *const SGRPlaylistListIdentifier = @"SPTFreeTierPlaylistTableView";
 NSString *const SGRCollectionArtistListIdentifier = @"CollectionArtistView.tableView";
 
-static char kFieldKey;
+static char kFieldKey, kLikedKey;
+
+static UIColor *likedShadeColor(void) {
+    switch (SGInt(SGRKeyLikedBackground, 1)) {
+        case 1: return [UIColor colorWithRed:0.26 green:0.34 blue:0.95 alpha:1];   // Blue
+        case 2: return [UIColor colorWithRed:0.20 green:0.54 blue:0.97 alpha:1];   // Blue to azure
+        case 3: return [UIColor colorWithRed:0.08 green:0.22 blue:0.62 alpha:1];   // Cobalt
+        case 4: return [UIColor colorWithRed:0.04 green:0.08 blue:0.22 alpha:1];   // Night navy
+        default: return nil;
+    }
+}
+
+void SGRPlaylistSetLikedBackground(UIView *view, BOOL liked) {
+    if (!view) return;
+    objc_setAssociatedObject(view, &kLikedKey, @(liked), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SGRArtworkField *field = SGRPageFieldOn(view, &kFieldKey);
+    if (field) field.overrideColor = liked ? likedShadeColor() : nil;
+}
+
+void SGRPlaylistRefreshLikedBackground(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            SGForEachView(window, ^(UIView *view) {
+                NSNumber *liked = objc_getAssociatedObject(view, &kLikedKey);
+                if (!liked) return;
+                SGRArtworkField *field = SGRPageFieldOn(view, &kFieldKey);
+                if (field) field.overrideColor = liked.boolValue ? likedShadeColor() : nil;
+            });
+        }
+    }
+}
 
 #pragma mark - the page's field
 
@@ -48,7 +79,9 @@ void SGRPlaylistShowPage(UIView *view) {
 // Liked Songs' header kit with no cover: its field stays the neutral one.
 static SGRArtworkField *putFieldUnder(UIView *page) {
     sgr_playlistRoot = page;
-    return SGRPageFieldIn(page, &kFieldKey, @"playlist");
+    SGRArtworkField *field = SGRPageFieldIn(page, &kFieldKey, @"playlist");
+    if ([objc_getAssociatedObject(page, &kLikedKey) boolValue]) field.overrideColor = likedShadeColor();
+    return field;
 }
 
 %hook _TtC35ListUXPlatform_FreeTierPlaylistImpl17FTPViewController

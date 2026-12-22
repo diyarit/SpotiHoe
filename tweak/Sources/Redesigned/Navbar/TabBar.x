@@ -19,6 +19,7 @@
 #import "Settings/SGPage.h"
 #import "Headers/SPTEncoreIconView.h"
 #import "Shared/Navigation/TabIcons.h"
+#import "Shared/Haptics/Haptics.h"
 #import "BarGeometry.h"
 #import "TabBarRoom.h"
 #import "TabBarLegacy.h"
@@ -622,6 +623,7 @@ static void adjustPlatter(SGRSystemTabBar *bar) {
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
     NSUInteger index = [self.items indexOfObject:item];
     if (index == NSNotFound || index >= self.sources.count) return;
+    SGPlayTabTapFeedback();
     BOOL again = item == self.shown;
     self.shown = item;
     // On the minimized bar the leading circle brings the whole bar back, as the Music app's does; passed on,

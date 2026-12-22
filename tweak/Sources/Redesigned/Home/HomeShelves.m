@@ -125,8 +125,13 @@ NSString *SGRHomeShelfHideKey(NSString *identity) {
     return [SGRKeyHomeShelfHidePrefix stringByAppendingString:identity];
 }
 
+BOOL SGRHomeFridayShelf(NSString *identity) {
+    return identity.length > 0 && [identity localizedCaseInsensitiveContainsString:@"friday"];
+}
+
 BOOL SGRHomeShelfHidden(NSString *identity) {
-    return identity.length > 0 && SGHidden(SGRHomeShelfHideKey(identity));
+    return identity.length > 0 &&
+        (SGHidden(SGRHomeShelfHideKey(identity)) || (SGHidden(SGRKeyHomeHideFriday) && SGRHomeFridayShelf(identity)));
 }
 
 BOOL SGRHomeLook(void) {

@@ -51,8 +51,13 @@ NSNotificationName const SGTransitionSettingsDidChangeNotification = @"SGTransit
 static SGTransitionSettings sg_settings = {NO, YES, 5000};
 static NSUInteger sg_settingWrites;
 NSUInteger SGRHarnessSettingWrites(void) { return sg_settingWrites; }
+static void syncBlendLength(SGTransitionSettings settings) {
+    if (settings.milliseconds > 0 && SGFlag(SGKeyAutoMix, NO))
+        SGSetInt(SGKeyAutoMixLength, MAX(1, MIN(12, (settings.milliseconds + 500) / 1000)));
+}
 void SGRHarnessSetSpotifySettings(SGTransitionSettings settings) {
     sg_settings = settings;
+    syncBlendLength(settings);
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:SGTransitionSettingsDidChangeNotification object:nil];
     });
@@ -61,13 +66,15 @@ BOOL SGTransitionSettingsRead(SGTransitionSettings *settings) {
     *settings = sg_settings;
     return YES;
 }
-void SGAutoMixApply(BOOL on) { sg_settingWrites++; }
+void SGAutoMixApply(BOOL on) { sg_settingWrites++; if (on) syncBlendLength(sg_settings); }
 SGAutoMixStyle SGAutoMixCurrentStyle(void) {
     if (SGFlag(SGKeyAutoMix, NO)) return sg_settings.automix ? SGAutoMixBeatMatched : SGAutoMixCrossfade;
     return SGInt(SGKeyAutoMixStyle, SGAutoMixBeatMatched);
 }
 void SGAutoMixSetStyle(SGAutoMixStyle style) { sg_settingWrites++; }
 void SGAutoMixSetSeconds(NSInteger seconds) { sg_settingWrites++; }
+void SGAutoMixSettingsChanged(void) { sg_settingWrites++; }
+NSInteger SGAutoMixBlendSeconds(void) { return MAX(1, MIN(12, SGInt(SGKeyAutoMixLength, 5))); }
 BOOL SGAutoMixAccountAllows(void) { return YES; }
 
 NSArray<SPTPlayerTrack *> *SGPlayerUpcomingTracks(SPTPlayerState *state, NSUInteger limit) {

@@ -354,10 +354,11 @@ static UIViewController *modSettingsPage(void) {
     SGModRow *vibrations = foundBy(pageRow(SGL(@"settings.main.vibrations.title", @"Vibrations"), @"waveform", UIColor.systemGreenColor, ^UIViewController *{ return SGVibrationsSettingsPage(); }),
         namedFor(@"vibrations"), SGL(@"settings.search.vibrations.keywords", @"haptics vibration haptic feedback buzz"));
     vibrations.value = ^NSString *{
-        BOOL controls = SGEnabled(SGKeyControlHaptics);
+        BOOL controls = SGEnabled(SGKeyControlHaptics), tabs = SGFlag(SGKeyHapticsTabs, NO);
         if (SGMusicHapticsOn() || SGMusicHapticsInBackground())
             return controls ? SGL(@"settings.vibrations.both", @"Controls & music") : SGL(@"settings.vibrations.music.title", @"Music Haptics");
-        return controls ? SGL(@"settings.vibrations.controls.title", @"Controls") : onOff(NO);
+        if (controls) return tabs ? SGL(@"settings.vibrations.controls_tabs", @"Controls & tab bar taps") : SGL(@"settings.vibrations.controls.title", @"Controls");
+        return tabs ? SGL(@"settings.vibrations.tabs.title", @"Tab bar taps") : onOff(NO);
     };
     [outside addObjectsFromArray:@[pip, airpods, vibrations]];
     [sections addObject:SGSection(SGL(@"settings.main.outside.header", @"Outside Spotify & devices"), outside)];

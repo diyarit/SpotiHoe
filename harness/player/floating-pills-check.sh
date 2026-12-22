@@ -56,7 +56,7 @@ xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -g -O0 -isysroot
     -I"$SRC" -I"$SRC/Redesigned/Player" -I"$SRC/Shared/Player" -I"$HERE" \
     -Wall -Wno-unused-parameter -Wno-deprecated-declarations \
     "$OUT/PlayerTitle.m" "$OUT/PlayerLyricLine.m" "$OUT/PlayerLyricsUnits.m" "$OUT/VideoSwitch.m" \
-    "$HERE/floating-pills-check.m" \
+    "$HERE/floating-pills-check.m" "$HERE/../scene.m" \
     "$SRC/Redesigned/ContextMenu/FireControl.m" \
     "$SRC/Redesigned/Player/PlayerLyricFit.m" \
     "$SRC/Shared/Lyrics/KaraokeTiming.m" "$SRC/Shared/AdBlock/Protobuf.m" \
@@ -71,6 +71,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Check</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.player.floatingpillscheck</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP" >/dev/null 2>&1

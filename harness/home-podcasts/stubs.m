@@ -33,6 +33,9 @@ void SGRRollingDigitsMovedToWindow(UIView *view) {}
 void SGRRollingDigitsTextChanged(UIView *view) {}
 BOOL SGRRollingDigitsWatched(UIView *view) { return NO; }
 UIColor *SGRAccentColor(void) { return UIColor.whiteColor; }
+void SGRHomeWrappedBannerAttach(UIViewController *page, UIView *header) {}
+void SGRHomeWrappedBannerAttachFromList(UIScrollView *list, UIView *header) {}
+void SGRHomeWrappedBannerProgress(CGFloat progress) {}
 
 // The sampler's double for covers of one color: that color, read off the picture drawn into one pixel, handed back on a
 // later turn of the main queue as a sample that misses the cache is; nil for a picture with no bitmap, as SGRPalette.h

@@ -135,3 +135,6 @@ void SGRClearPageNavigationBar(UIView *view) {}
 // Artist/ArtistFollow.x and ArtistSections.x.
 BOOL SGRArtistFollowing(UIView *page, NSString *moreIdentifier, BOOL *following, void (^changed)(void)) { return NO; }
 BOOL SGRArtistListenersInAbout(void) { return NO; }
+void SGRArtistConcerts(SGRHeaderInfo *info, UIView *page, NSString *name, void (^changed)(void)) {}
+BOOL SGPixieCanShowArtistDownloads(void) { return NO; }
+void SGPixieShowArtistDownloads(NSString *uri, NSString *name, UIViewController *presenter) {}

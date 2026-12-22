@@ -47,7 +47,7 @@ trap 'rm -rf "$relaunch"' EXIT
 "$OUT/state-check" seed "$relaunch/album.plist"
 "$OUT/state-check" relaunch "$relaunch/album.plist"
 xcrun -sdk macosx clang -target $(uname -m)-apple-ios17.0-macabi \
-    -isysroot "$(xcrun --sdk macosx --show-sdk-path)" -fobjc-arc \
+    -isysroot "$(xcrun --sdk macosx --show-sdk-path)" -fobjc-arc -I ../../tweak/Sources \
     -DSGBoundedRequestTask=fixtureHTTPTask -c ../../tweak/Sources/Shared/LyricsSources/SGBoundedRequest.m \
     -o "$OUT/transport.o"
 xcrun -sdk macosx clang -target $(uname -m)-apple-ios17.0-macabi \

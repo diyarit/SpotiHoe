@@ -47,6 +47,9 @@ void SGRRollingDigitsMovedToWindow(UIView *view) {}
 void SGRRollingDigitsTextChanged(UIView *view) {}
 BOOL SGRRollingDigitsWatched(UIView *view) { return NO; }
 UIColor *SGRAccentColor(void) { return UIColor.whiteColor; }
+void SGRHomeWrappedBannerAttach(UIViewController *page, UIView *header) {}
+void SGRHomeWrappedBannerAttachFromList(UIScrollView *list, UIView *header) {}
+void SGRHomeWrappedBannerProgress(CGFloat progress) {}
 // What HomeCards.x and HomeHeadings.x link against beyond the Kit: no shortcut glass, no shelf named or hidden.
 BOOL SGRHomeShortcutGlass(void) { return NO; }
 const CGFloat SGRHomeTileRadius = 14;

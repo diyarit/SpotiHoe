@@ -11,7 +11,7 @@ SDK=$(xcrun --sdk macosx --show-sdk-path)
 xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -g -O0 -isysroot "$SDK" \
     -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" -I"$SRC" \
     -Wno-deprecated-declarations \
-    "$SRC/Redesigned/Player/PlayerQueue.m" "$HERE/check.m" \
+    "$SRC/Redesigned/Player/PlayerQueue.m" "$HERE/check.m" "$HERE/../scene.m" \
     "$SRC/Redesigned/Kit/SGRPlayingBarsView.m" \
     -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics \
     -o "$APP/Contents/MacOS/Check"
@@ -22,6 +22,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Check</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.player.queuehistory</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP" >/dev/null 2>&1

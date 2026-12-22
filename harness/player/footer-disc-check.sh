@@ -14,7 +14,7 @@ SDK=$(xcrun --sdk macosx --show-sdk-path)
 xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -g -O0 -isysroot "$SDK" \
     -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" \
     -I"$SRC" -I"$SRC/Redesigned/Player" -I"$HERE" -Wall -Wno-unused-parameter -Wno-deprecated-declarations \
-    "$OUT/PlayerFooter.m" "$HERE/footer-disc-check.m" "$SRC/Shared/Navigation/TabIcons.m" \
+    "$OUT/PlayerFooter.m" "$HERE/footer-disc-check.m" "$HERE/../scene.m" "$SRC/Shared/Navigation/TabIcons.m" \
     "$SRC/Redesigned/Player/PlayerRouteModel.m" -framework CoreBluetooth \
     "$SRC/Redesigned/Kit/SGRGlyph.m" "$SRC/Redesigned/Kit/SGRTokens.m" \
     -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Foundation -framework Symbols -framework AVFoundation \
@@ -26,6 +26,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Check</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.player.footerdisccheck</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP" >/dev/null 2>&1

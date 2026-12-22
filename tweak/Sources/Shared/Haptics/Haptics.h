@@ -19,6 +19,8 @@
 #import <UIKit/UIKit.h>
 
 #define SGKeyControlHaptics @"spotihoe.haptics.controls"
+// A light tap when a tab of the tab bar is pressed (Chroma's "Tab bar taps"), off until switched on.
+#define SGKeyHapticsTabs @"spotihoe.haptics.tabs"
 // Music Haptics, the mod's own, worked out from the sound while Spotify is in front. Off until switched on.
 #define SGKeyMusicHaptics @"spotihoe.haptics.music"
 // In the Background: the song named to iOS's own Music Haptics, which plays on the lock screen and in other apps
@@ -66,6 +68,8 @@ typedef NS_ENUM(NSInteger, SGFeedback) {
 
 // Plays `feedback` while Controls is on.
 void SGPlayFeedback(SGFeedback feedback);
+// The tab bar's soft tap while Tab bar taps is on, independent of Controls; calls inside 80 ms are one press.
+void SGPlayTabTapFeedback(void);
 // Wakes the Taptic Engine for feedback about to follow quickly (a finger on the scrubber).
 void SGPrepareFeedback(SGFeedback feedback);
 // Adds drag feedback once, including after MPVolumeView replaces its slider. Controls and its strength apply.

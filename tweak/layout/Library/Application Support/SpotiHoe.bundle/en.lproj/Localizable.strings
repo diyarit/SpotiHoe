@@ -1016,6 +1016,13 @@
 "settings.automix.style.choice.crossfade" = "Crossfade";
 "settings.automix.style.title" = "Style";
 "settings.automix.title" = "AutoMix";
+"settings.automix.where.albums.title" = "Albums";
+"settings.automix.where.autoplay.title" = "Autoplay";
+"settings.automix.where.likedsongs.title" = "Liked Songs";
+"settings.automix.where.playlists.title" = "Playlists";
+"settings.automix.where.queue.title" = "Queued songs";
+"settings.automix.where.radio.title" = "Artists and radio";
+"settings.automix.where.section" = "Where";
 
 "settings.background.blur.subtitle" = "Only applies to the blurred album cover.";
 "settings.background.blur.title" = "Blur strength";
@@ -1436,6 +1443,8 @@
 "settings.home.hide.previews.title" = "Preview cards";
 "settings.home.hide.promo.title" = "Promo cards";
 "settings.home.hide.shortcuts.title" = "Shortcuts grid";
+"settings.home.hide_friday.subtitle" = "New Music Friday and the other Friday shelves on Home";
+"settings.home.hide_friday.title" = "Hide Friday shelves";
 "settings.home.keep_title.subtitle" = "The title, the avatar and the pill stay at the top as Home scrolls under them";
 "settings.home.keep_title.title" = "Title stays on scroll";
 "settings.home.library.denser_rows.title" = "Denser rows";
@@ -2060,6 +2069,8 @@
 "settings.lyrics.pronunciation.latin" = "Latin";
 "settings.lyrics.pronunciation.subtitle" = "Shows readings in your chosen alphabet.";
 "settings.lyrics.retry" = "Retry";
+"settings.lyrics.rhymes.subtitle" = "Give rhyming end words of English lines a soft colour each";
+"settings.lyrics.rhymes.title" = "Highlight rhymes";
 "settings.lyrics.romanized.title" = "Pronunciation";
 "settings.lyrics.show_source.subtitle" = "Spicy Lyrics is always credited after the last line: its terms ask for it";
 "settings.lyrics.show_source.title" = "Show source";
@@ -3322,6 +3333,12 @@
 "settings.player.bg_visualizer.format" = "Visualizer background, %@";
 "settings.player.blocked_artists.title" = "Blocked artists";
 "settings.player.bottom_sheets.header" = "Bottom sheets";
+"settings.player.buttons.ban.keywords" = "x cross close dislike skip block ban hide remove title star";
+"settings.player.buttons.ban.subtitle" = "Hide the X beside the title in the player";
+"settings.player.buttons.ban.title" = "Don't play this button";
+"settings.player.buttons.chat.keywords" = "spotify ai agent assistant ask chat dots dotted circle icon footer bottom hide remove";
+"settings.player.buttons.chat.subtitle" = "Hide Spotify's AI chat button at the foot of the player";
+"settings.player.buttons.chat.title" = "AI chat button";
 "settings.player.buttons.footer" = "The player shows the selected buttons. Applies after you restart Spotify.";
 "settings.player.buttons.header" = "Buttons";
 "settings.player.buttons.video" = "Video";
@@ -3543,11 +3560,21 @@
 "settings.playlist.hide_buttons.header" = "Hide playlist buttons";
 "settings.playlist.hide_in_header.header" = "Hide in the playlist header";
 "settings.playlist.hide_on_page.header" = "Hide on a playlist's page";
+"settings.playlist.liked.background.azure" = "Blue to azure";
+"settings.playlist.liked.background.blue" = "Blue";
+"settings.playlist.liked.background.cobalt" = "Cobalt";
+"settings.playlist.liked.background.keywords" = "liked songs favourites hearts colour color gradient blue navy cobalt azure theme";
+"settings.playlist.liked.background.navy" = "Night navy";
+"settings.playlist.liked.background.off" = "Off";
+"settings.playlist.liked.background.title" = "Background";
+"settings.playlist.liked.header" = "Liked Songs";
 "settings.playlist.more_menu.header" = "More menu";
 "settings.playlist.open_cover_on_tap.title" = "Open cover on tap";
 "settings.playlist.preview.a11y" = "Preview of a playlist";
 "settings.playlist.preview.mix" = "Mix";
 "settings.playlist.preview.sort" = "Sort";
+"settings.playlist.pull_to_find.subtitle" = "Pull the playlist down from its top to open Find, with the keyboard up";
+"settings.playlist.pull_to_find.title" = "Pull down to search the playlist";
 "settings.playlist.sort_mix.note" = "The two curation pills the ⋯ menu does not already offer, so they stay a tap away with the pills hidden.";
 "settings.playlist.sort_mix.subtitle" = "At the top of a playlist's ⋯ menu";
 "settings.playlist.sort_mix.title" = "Sort and Mix";
@@ -4259,6 +4286,7 @@
 "settings.vibrations.background.title" = "In the Background";
 "settings.vibrations.both" = "Controls & music";
 "settings.vibrations.controls.title" = "Controls";
+"settings.vibrations.controls_tabs" = "Controls & tab bar taps";
 "settings.vibrations.follows.bass" = "Bass";
 "settings.vibrations.follows.bass.note" = "A tap on each kick, and a rumble under the bass";
 "settings.vibrations.follows.beat" = "Beat";
@@ -4282,6 +4310,7 @@
 "settings.vibrations.strength.title" = "Strength";
 "settings.vibrations.system_off.subtitle" = "Tap to turn it on in Settings";
 "settings.vibrations.system_off.title" = "Music Haptics is off in iOS";
+"settings.vibrations.tabs.title" = "Tab bar taps";
 
 "settings.visualizer.backdrop.title" = "Print strength";
 "settings.visualizer.cut.note" = "One word at a time over the cover, cut to the singing. Needs synced lyrics.";

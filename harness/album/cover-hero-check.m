@@ -762,9 +762,14 @@ static void checkMotionRow(void) {
     Page first = makePage(solidDarkCover());
     cell = mountTrack(first, rows);
     UICollectionView *list = (id)cell.superview;
-    UILabel *creditLabel = nil;
     UIView *row = cell.contentView.subviews.firstObject.subviews.firstObject;
-    creditLabel = (id)row.subviews.lastObject.subviews.firstObject;
+    UILabel *creditLabel = (id)row.subviews.lastObject.subviews.firstObject;
+    UILabel *titleLabel = nil;
+    for (UIView *part in row.subviews)
+        for (UIView *label in part.subviews)
+            if ([label isKindOfClass:UILabel.class] && [((UILabel *)label).text isEqualToString:@"Lose My Mind (feat. Doja Cat)"])
+                titleLabel = (UILabel *)label;
+    HARNESS_CHECK(titleLabel != nil);
     __block BOOL committed = NO;
     [list performBatchUpdates:^{
         [first.hero playMotionForArtist:f1 album:f1]; headerResult(nil);
@@ -778,7 +783,7 @@ static void checkMotionRow(void) {
     [cell layoutSubviews]; [cell layoutIfNeeded];
     HARNESS_CHECK([rowRequests.lastObject[0] isEqual:@"현지화된 이름"]);
     creditLabel.text = @"Ed Sheeran";
-    ((UILabel *)row.subviews.firstObject.subviews.firstObject).text = @"Drive";
+    titleLabel.text = @"Drive";
     [cell layoutSubviews]; [cell layoutIfNeeded];
     HARNESS_CHECK(([rowRequests.lastObject isEqual:@[@"Ed Sheeran", f1, @"Drive"]]));
     HARNESS_CHECK(rowSearches == 2); // one for each missed header, not one per row

@@ -14,6 +14,8 @@ typedef NS_ENUM(NSInteger, SGRLyricsText) {
 #define SGRKeyLyricsPronunciation @"spotihoe.redesign.lyricsPronunciation"   // off until switched on
 #define SGRKeyLyricsTranslation @"spotihoe.redesign.lyricsTranslation"       // off until switched on
 // The dots holding an instrumental break are named beside them: Intro, Interlude, Outro. Off until switched on.
+// Rhyming end words of English lines get a soft colour each (Chroma's "Highlight rhymes"). Off until switched on.
+#define SGRKeyLyricsRhymes @"spotihoe.redesign.lyricsRhymes"
 #define SGRKeyLyricsBreakLabels @"spotihoe.redesign.lyrics.breakLabels"
 #define SGRKeyLyricsProgressiveBacking @"spotihoe.redesign.lyrics.progressiveBacking"
 // The three as the words "lyrics", "pronunciation" and "translation", largest first.
@@ -52,5 +54,7 @@ NSArray<NSString *> *SGRLyricsTextWeightNames(void);   // by weight, regular fir
 // LyricsTextSettings.m: the Lyrics page's row for the order, which opens a list of the three to drag.
 @class SGModRow;
 SGModRow *SGRLyricsTextSizesRow(void);
+// The Lyrics page's "Highlight rhymes" switch; applies at once to the redesign's lyrics view.
+SGModRow *SGRLyricsRhymesRow(void);
 // The page a row of that list opens: one text's size, weight and brightness under a pinned preview.
 UIViewController *SGRLyricsTextLookPage(SGRLyricsText text);

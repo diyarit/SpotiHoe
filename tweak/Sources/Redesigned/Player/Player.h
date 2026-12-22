@@ -407,6 +407,10 @@ void SGRPlayerMusicIconsChanged(void);
 // builds without them), in portrait, previous and next move out from play (PlayerControls.x, spreadSkips).
 #define SGRKeyPlayerHideShuffle @"spotihoe.redesign.player.hideShuffle"
 #define SGRKeyPlayerHideRepeat @"spotihoe.redesign.player.hideRepeat"
+// Player > Buttons (Chroma 1.3.0): Spotify's AI chat entry point and the X "Don't play this" button beside the title.
+#define SGRKeyPlayerHideChat @"spotihoe.redesign.player.hideChat"
+#define SGRKeyPlayerHideBan @"spotihoe.redesign.player.hideBan"
+extern NSNotificationName const SGRPlayerButtonsDidChangeNotification;
 
 // The lyrics turn sideways with the phone onto a landscape screen of their own (PlayerLandscape.x). On
 // until switched off. Shown or put away by hand for the harness.

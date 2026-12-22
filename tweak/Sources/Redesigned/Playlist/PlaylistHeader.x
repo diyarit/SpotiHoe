@@ -38,7 +38,6 @@
 #import "Redesigned/Kit/SGRHeroVeil.h"
 #import "Playlist.h"
 #import "Redesigned/Album/SGRCoverBeside.h"
-#import <objc/message.h>
 #import <dlfcn.h>
 
 // How much of the cover's height the dissolve into the field covers, and the scrim over the top of it that
@@ -608,6 +607,7 @@ static void showPlaylist(SGRHeaderInfo *info, UIView *block, UIView *root, id mo
     // More, pinned over the page rather than left in the block, which is concealed and scrolls away; and
     // Spotify's own Sort, from the find-on-page toolbar this header conceals, for the ⋯ sheet to fire.
     UIView *page = SGRPlaylistPageOf(root);
+    if (page) SGRPlaylistSetLikedBackground(page, liked);
     UIView *more = SGRFindByIdentifier(block, @"Components.UI.ContextMenuButton*", &kMoreKey);
     SGRMirrorButton *pinned = SGRPinnedMore(page, &kPinnedMoreKey, more);
     pinned.menuLayoutKey = artistPage ? nil : SGRKeyPlaylistMenuLayout;
@@ -711,6 +711,62 @@ CGFloat SGRPlaylistRestingOffset(UIScrollView *list) {
     return reserved - full;
 }
 
+// Pull down to search (Chroma 1.3.0): a pan on the page's list taken well past the resting top opens Spotify's
+// own Find field in the header, which comes up as the page is pulled down.
+// shortcut: only playlists whose header carries Spotify's find field (own playlists and Liked Songs); editorial
+// playlists have none in 9.2.6, so build our own find page for them if that is wanted.
+static char kPullFindKey;
+@interface SGRPlaylistPullFind : NSObject
+@property (nonatomic, weak) UIScrollView *scroll;
+@property (nonatomic, weak) UIView *page;
+@property (nonatomic) BOOL fired, pending;
+- (void)tryOpen;
+@end
+@implementation SGRPlaylistPullFind
+- (void)tryOpen {
+    if (self.fired || !SGHidden(SGRKeyPlaylistPullToFind)) return;
+    UIView *page = self.page;
+    if (!page) return;
+    static char kHeaderKey, kToolbarKey, kFieldKey;
+    UIView *header = SGRFindByIdentifier(page, @"PL.Header", &kHeaderKey);
+    UIView *toolbar = SGRFindByIdentifier(header, @"Components.Header.UI.Toolbar.Content", &kToolbarKey);
+    UIView *field = SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.SearchField", &kFieldKey);
+    if (![field isKindOfClass:UITextField.class] || field.hidden || field.alpha <= 0.01) return;
+    // The field opens Spotify's find page when it starts editing (its delegate pushes FTPSearchViewController).
+    if (![(UITextField *)field becomeFirstResponder]) return;
+    SGRPlaylistPullFindFocus();
+    self.fired = YES;
+    self.pending = NO;
+    SGLog(@"redesign playlist: pull down opened Find");
+}
+- (void)pulled:(UIPanGestureRecognizer *)pan {
+    if (!SGHidden(SGRKeyPlaylistPullToFind)) return;
+    if (pan.state == UIGestureRecognizerStateBegan) { self.fired = self.pending = NO; return; }
+    if (pan.state != UIGestureRecognizerStateEnded) return;
+    UIScrollView *scroll = self.scroll;
+    if (!scroll) return;
+    CGFloat rest = SGRPlaylistRestingOffset(scroll);
+    if (!isfinite(rest)) rest = -scroll.adjustedContentInset.top;
+    if (rest - scroll.contentOffset.y < 64) return;
+    self.pending = YES;
+    [self tryOpen];
+}
+@end
+
+static void watchPullFind(UIScrollView *scroll, UIView *page, UIView *layout) {
+    if (!scroll) return;
+    SGRPlaylistPullFind *finder = objc_getAssociatedObject(scroll, &kPullFindKey);
+    if (!SGHidden(SGRKeyPlaylistPullToFind)) { finder.page = nil; finder.pending = NO; return; }
+    if (!finder) {
+        finder = [SGRPlaylistPullFind new];
+        finder.scroll = scroll;
+        objc_setAssociatedObject(scroll, &kPullFindKey, finder, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [scroll.panGestureRecognizer addTarget:finder action:@selector(pulled:)];
+    }
+    finder.page = page;
+    objc_setAssociatedObject(layout, &kPullFindKey, finder, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void applyToolbar(UIView *headerRoot) {
     static char kFieldKey, kSortBoxKey, kFieldGlassKey, kSortGlassKey;
     UIView *toolbar = SGRFindByIdentifier(headerRoot, @"Components.Header.UI.Toolbar.Content", &kToolbarKey);
@@ -718,6 +774,8 @@ static void applyToolbar(UIView *headerRoot) {
     UIView *field = SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.SearchField", &kFieldKey);
     glassUp(field, &kFieldGlassKey);
     glassUp(SGRFindByIdentifier(toolbar, @"Components.Header.UI.Toolbar.ButtonContainer", &kSortBoxKey), &kSortGlassKey);
+    SGRPlaylistPullFind *finder = objc_getAssociatedObject(headerRoot, &kPullFindKey);
+    if (finder.pending) [finder tryOpen];
     static BOOL logged;
     if (!logged && field.window) {
         logged = YES;
@@ -841,6 +899,7 @@ static void applyHeader(UIView *layout) {
             ([v.accessibilityIdentifier isEqualToString:SGRPlaylistListIdentifier] ||
              [v.accessibilityIdentifier isEqualToString:SGRCollectionArtistListIdentifier]);
     });
+    watchPullFind(scroll, page, layout);
     BOOL tabletCover = cover && plane && layout.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad;
 
     // How far the page is pulled down past the top: the plane grows by that much and the block moves with it,

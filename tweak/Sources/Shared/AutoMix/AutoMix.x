@@ -13,6 +13,7 @@
 #import "SGAutoMixDualDeckController.h"
 #import "SGTransitionFactsInternal.h"
 #import <objc/runtime.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -71,10 +72,22 @@ BOOL SGTransitionSettingsRead(SGTransitionSettings *settings) {
 BOOL SGTransitionSettingsWrite(SGTransitionSettings settings) {
     SPTPreferences *preferences = SGSpotifyPreferences();
     if (!sg_transitionAPI || !preferences) return NO;
-    // The time first: under Spoof Premium Crossfade.x turns crossfade on or off with it.
-    preferences.audioCrossfadeTime = settings.milliseconds;
-    preferences.audioCrossfade = settings.crossfade;
-    preferences.audioAutomix = settings.automix;
+    SGAutoMixBeginInternalPreferencesWrite();
+    @try {
+        // The time first: under Spoof Premium Crossfade.x turns crossfade on or off with it.
+        preferences.audioCrossfadeTime = settings.milliseconds;
+        preferences.audioCrossfade = settings.crossfade;
+        preferences.audioAutomix = settings.automix;
+    } @finally {
+        SGAutoMixEndInternalPreferencesWrite();
+    }
+    return YES;
+}
+
+BOOL SGAutoMixOriginalTransitionSettings(SGTransitionSettings *settings) {
+    NSArray<NSNumber *> *saved = [NSUserDefaults.standardUserDefaults arrayForKey:SGKeyAutoMixSaved];
+    if (saved.count != 3) return NO;
+    if (settings) *settings = (SGTransitionSettings){saved[0].boolValue, saved[1].boolValue, saved[2].integerValue};
     return YES;
 }
 
@@ -111,7 +124,10 @@ void SGAutoMixApply(BOOL on) {
             [defaults setObject:@[@(now.automix), @(now.crossfade), @(now.milliseconds)] forKey:SGKeyAutoMixSaved];
             SGLog(@"automix: on, Spotify was %@", describe(now));
         }
-        applyStyle(SGInt(SGKeyAutoMixStyle, SGAutoMixBeatMatched), now.milliseconds);
+        NSInteger milliseconds = now.milliseconds > 0 ? now.milliseconds : kDefaultMilliseconds;
+        NSInteger seconds = MAX(1, MIN(12, lround(milliseconds / 1000.0)));
+        SGSetInt(SGKeyAutoMixLength, seconds);
+        applyStyle(SGInt(SGKeyAutoMixStyle, SGAutoMixBeatMatched), seconds * 1000);
         startProbe();
     } else if (saved.count == 3) {
         SGTransitionSettings before = {saved[0].boolValue, saved[1].boolValue, saved[2].integerValue};
@@ -137,12 +153,12 @@ SGAutoMixStyle SGAutoMixCurrentStyle(void) {
 
 void SGAutoMixSetStyle(SGAutoMixStyle style) {
     SGSetInt(SGKeyAutoMixStyle, style);
-    SGTransitionSettings s;
-    if (SGFlag(SGKeyAutoMix, NO) && SGTransitionSettingsRead(&s)) applyStyle(style, s.milliseconds);
+    if (SGFlag(SGKeyAutoMix, NO)) applyStyle(style, SGAutoMixBlendSeconds() * 1000);
     SGAutoMixSettingsChanged();
 }
 
 void SGAutoMixSetSeconds(NSInteger seconds) {
+    seconds = MAX(1, MIN(12, seconds));
     SGSetInt(SGKeyAutoMixLength, seconds);
     SGTransitionSettings s;
     if (!SGTransitionSettingsRead(&s)) {
@@ -205,8 +221,10 @@ static NSString *trackLine(id track) {
             metadata[@"album_title"], t.provider, automixKeys(t)];
 }
 
-// The previous state, kept from every report so the line can say how much of the old track was left at the change:
-// about the blend length when the core overlapped them, about 0 when it did not.
+// How much of the outgoing track had played at the change says how much was left: a core crossfade swaps
+// the now-playing track about half a second before the end, a track left to finish on its own swaps at
+// 0.00 s. Counted from reports and seeks, since the old track's own report can already sit at its end
+// when the next one takes over.
 @interface SGAutoMixProbe : NSObject <SGPlayerStateObserver>
 @end
 
@@ -214,6 +232,7 @@ static NSString *trackLine(id track) {
     NSString *_uri;
     NSUInteger _metadataCount;
     SPTPlayerState *_last;
+    double _played;
 }
 
 static NSUInteger metadataCount(id track) {
@@ -231,16 +250,22 @@ static NSUInteger metadataCount(id track) {
     if (uri && ![uri isEqualToString:_uri]) {
         SGTransitionSettings s;
         NSString *settings = SGTransitionSettingsRead(&s) ? describe(s) : @"not read yet";
-        double left = 0;
-        if (_last) {
-            // Where the old track stood at this report's time, not at now, which comes later.
-            double elapsed = [state.timestamp timeIntervalSinceDate:_last.timestamp] * (_last.isPaused ? 0 : _last.playbackSpeed);
-            left = MAX(0, _last.duration - (_last.positionAsOfTimestamp + elapsed));
-        }
+        double left = _last ? MAX(0, _last.duration - _played) : 0;
         SGLog(@"automix probe: change, %.2f s of the last track left; context %@; now %@; next %@; Spotify %@", left,
               SGURIString(state.contextURI), trackLine(state.track), trackLine(next), settings);
-    } else if (uri && count != _metadataCount) {
-        SGLog(@"automix probe: update; now %@; next %@", trackLine(state.track), trackLine(next));
+        _played = 0;
+    } else if (uri) {
+        if (_last) {
+            double elapsed = [state.timestamp timeIntervalSinceDate:_last.timestamp];
+            if (elapsed > 0) _played += elapsed * (_last.isPaused ? 0 : _last.playbackSpeed);
+            double position = state.positionAsOfTimestamp;
+            // A report holding the old track at its end when the next one takes over is the overlap,
+            // not a seek, so only a position short of the end can rebase the count.
+            if (position >= 0 && state.duration > 0 && position < state.duration - 0.05 && fabs(position - _played) > 1.5)
+                _played = position;
+        }
+        if (count != _metadataCount)
+            SGLog(@"automix probe: update; now %@; next %@", trackLine(state.track), trackLine(next));
     }
     _uri = uri;
     _metadataCount = count;
@@ -378,6 +403,12 @@ BOOL SGAutoMixRuntimeABISupported(void) {
 @end
 @implementation SGAutoMixWatch
 - (void)playerStateDidChange:(SPTPlayerState *)state {
+    SGAutoMixPlayerStateChanged(state);
+}
+- (void)playerStateDidReport:(SPTPlayerState *)state {
+    SGAutoMixPlayerReported(state);
+}
+- (void)playerUpNextDidChange:(SPTPlayerState *)state {
     SGAutoMixPlayerStateChanged(state);
 }
 @end

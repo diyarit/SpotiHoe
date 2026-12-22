@@ -44,6 +44,104 @@ void SGRKaraokeSetWordScales(CGFloat glow, CGFloat wave) {
     sgr_waveScale = wave;
 }
 
+#pragma mark - rhyme colours (Highlight rhymes)
+
+// Letters only, lowercase: the key a word is stored and looked up under, so "Night," and "night" rhyme.
+static NSString *rhymeWordKey(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || !text.length) return nil;
+    NSMutableString *word = [NSMutableString stringWithCapacity:text.length];
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (c == '\'') continue;
+        if (c >= 'A' && c <= 'Z') c = (unichar)(c + ('a' - 'A'));
+        if (c >= 'a' && c <= 'z') [word appendFormat:@"%C", c];
+        else if (word.length) break;
+    }
+    return word.length ? word : nil;
+}
+
+// A rough English rhyme ending: from the last spoken vowel (ignoring a silent final e) to the end, with
+// spellings that sound alike folded together. Two different line-ending words with the same key rhyme.
+static NSString *rhymeEnding(NSString *word) {
+    NSUInteger end = word.length;
+    if (end > 2 && [word characterAtIndex:end - 1] == 'e') end--;
+    NSInteger lastVowel = -1;
+    for (NSInteger i = (NSInteger)end - 1; i >= 0; i--) {
+        unichar c = [word characterAtIndex:i];
+        if (c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u') { lastVowel = i; break; }
+    }
+    if (lastVowel < 0) return nil;
+    NSString *key = [word substringFromIndex:(NSUInteger)lastVowel];
+    key = [key stringByReplacingOccurrencesOfString:@"ght" withString:@"t"];
+    key = [key stringByReplacingOccurrencesOfString:@"ck" withString:@"k"];
+    key = [key stringByReplacingOccurrencesOfString:@"ph" withString:@"f"];
+    key = [key stringByReplacingOccurrencesOfString:@"c" withString:@"k"];
+    NSMutableString *collapsed = [NSMutableString stringWithCapacity:key.length];
+    for (NSUInteger i = 0; i < key.length; i++) {
+        unichar c = [key characterAtIndex:i];
+        if (collapsed.length && [collapsed characterAtIndex:collapsed.length - 1] == c) continue;
+        [collapsed appendFormat:@"%C", c];
+    }
+    return collapsed.length >= 2 ? collapsed : nil;
+}
+
+static NSArray<UIColor *> *rhymePalette(void) {
+    static NSArray<UIColor *> *palette;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        palette = @[
+            [UIColor colorWithRed:1.00 green:0.55 blue:0.64 alpha:1],
+            [UIColor colorWithRed:1.00 green:0.72 blue:0.42 alpha:1],
+            [UIColor colorWithRed:0.98 green:0.88 blue:0.45 alpha:1],
+            [UIColor colorWithRed:0.55 green:0.90 blue:0.62 alpha:1],
+            [UIColor colorWithRed:0.45 green:0.82 blue:1.00 alpha:1],
+            [UIColor colorWithRed:0.74 green:0.63 blue:1.00 alpha:1],
+        ];
+    });
+    return palette;
+}
+
+static BOOL englishWord(NSString *text) {
+    if (![text isKindOfClass:NSString.class]) return NO;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (c > 0x7F && [[NSCharacterSet letterCharacterSet] characterIsMember:c]) return NO;
+    }
+    return YES;
+}
+
+NSDictionary<NSString *, UIColor *> *SGRKaraokeRhymeColors(NSArray<SGKaraokeLine *> *lines) {
+    if (!lines.count) return nil;
+    NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *groups = [NSMutableDictionary dictionary];
+    NSMutableArray<NSString *> *order = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) {
+        NSString *word = nil, *key = nil;
+        for (SGKaraokeWord *w in line.words) {
+            NSString *raw = w.text;
+            if (![raw isKindOfClass:NSString.class] || !raw.length) continue;
+            if (!englishWord(raw)) { word = nil; key = nil; break; }
+            NSString *normalized = rhymeWordKey(raw);
+            if (!normalized.length) continue;
+            word = normalized;
+            key = rhymeEnding(normalized);
+        }
+        if (!key.length || !word.length) continue;
+        NSMutableSet<NSString *> *set = groups[key];
+        if (!set) { set = [NSMutableSet set]; groups[key] = set; [order addObject:key]; }
+        [set addObject:word];
+    }
+    NSMutableDictionary<NSString *, UIColor *> *colors = [NSMutableDictionary dictionary];
+    NSArray<UIColor *> *palette = rhymePalette();
+    NSUInteger colorIndex = 0;
+    for (NSString *key in order) {
+        NSSet<NSString *> *words = groups[key];
+        if (words.count < 2) continue;
+        UIColor *color = palette[colorIndex++ % palette.count];
+        for (NSString *w in words) colors[w] = color;
+    }
+    return colors.count ? colors : nil;
+}
+
 @interface CAFilter : NSObject
 + (instancetype)filterWithType:(NSString *)type;
 @end
@@ -77,6 +175,8 @@ static UILabel *wordLabel(NSString *text, UIFont *font, UIColor *color, CGRect f
 @property (nonatomic) BOOL whole;
 @property (nonatomic) double riseStart, riseEnd;
 - (void)fillTo:(CGFloat)cursor;
+// A rhyme word's soft colour, on both the waiting and the sung glyphs, keeping each one's brightness.
+- (void)tintRhyme:(UIColor *)color;
 // Lit for good, as plain lyrics are: no sweep will move, so the mask goes too.
 - (void)showWhole;
 - (void)floatAt:(double)ms;
@@ -208,6 +308,12 @@ static void colorGlyphs(UIView *view, UIColor *color, BOOL outline) {
         label.attributedText = text;
     }
     for (UIView *child in view.subviews) colorGlyphs(child, color, outline);
+}
+
+- (void)tintRhyme:(UIColor *)color {
+    if (!color) return;
+    colorGlyphs(_dim, color, NO);
+    colorGlyphs(_lit, color, NO);
 }
 
 - (void)applyDrawingStyle:(SGRLyricsDrawingStyle)style {
@@ -595,12 +701,17 @@ static double secant(SGSweepKnot *knots, NSUInteger i) {
 // start: NAN for words timed one by one, else when the run lights up whole. waiting: the words' brightness until sung.
 - (SGRKaraokeSweep *)sweepOf:(NSArray<SGKaraokeWord *> *)words font:(UIFont *)font waiting:(CGFloat)waiting sung:(CGFloat)sung
                       frames:(NSArray<NSValue *> *)frames offsets:(NSArray<NSNumber *> *)offsets wholeFrom:(double)start
+                 rhymeColors:(NSDictionary<NSString *, UIColor *> *)rhymeColors
                 drawingStyle:(SGRLyricsDrawingStyle)drawingStyle {
     if (!words.count || frames.count != words.count) return nil;
     BOOL rightToLeft = SGRKaraokeReadsRightToLeft([[words valueForKey:@"text"] componentsJoinedByString:@""]);
     NSMutableArray<SGRKaraokeWordView *> *views = [NSMutableArray arrayWithCapacity:words.count];
     for (NSUInteger i = 0; i < words.count; i++) {
         SGRKaraokeWordView *view = [[SGRKaraokeWordView alloc] initWithWord:words[i] font:font waiting:waiting sung:sung rightToLeft:rightToLeft];
+        if (rhymeColors.count) {
+            NSString *key = rhymeWordKey(words[i].text);
+            if (key) [view tintRhyme:rhymeColors[key]];
+        }
         [view applyDrawingStyle:drawingStyle];
         CGRect frame = frames[i].CGRectValue;
         view.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
@@ -637,12 +748,13 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
     _noteLit = style.noteLit;
     NSMutableArray<SGRKaraokeSweep *> *sweeps = [NSMutableArray array];
     SGRKaraokeSweep *sung = [self sweepOf:line.words font:style.lyrics waiting:kDimAlpha sung:1 frames:layout.lyricFrames
-                                  offsets:layout.lyricOffsets wholeFrom:wholeFrom(line, sweepsEstimates) drawingStyle:style.drawingStyle];
+                                  offsets:layout.lyricOffsets wholeFrom:wholeFrom(line, sweepsEstimates) rhymeColors:style.rhymeColors
+                             drawingStyle:style.drawingStyle];
     SGLyricsPreparedExtras *extras = line.words.count ? style.extras[line.words] : nil;
     SGKaraokeLine *pronunciation = line.pronunciation ?: extras.pronunciation;
     SGRKaraokeSweep *spoken = [self sweepOf:layout.spokenWords font:style.pronunciation waiting:_spokenDim sung:style.spokenSung
                                      frames:layout.spokenFrames offsets:layout.spokenOffsets
-                                  wholeFrom:wholeFrom(pronunciation, sweepsEstimates) drawingStyle:style.drawingStyle];
+                                  wholeFrom:wholeFrom(pronunciation, sweepsEstimates) rhymeColors:nil drawingStyle:style.drawingStyle];
     if (sung) [sweeps addObject:sung];
     if (spoken) [sweeps addObject:spoken];
     _sweeps = sweeps;

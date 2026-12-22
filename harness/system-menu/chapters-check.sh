@@ -24,7 +24,7 @@ xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -g -O0 -isysroot
     -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" \
     -I"$SRC" -I"$SRC/Redesigned/ContextMenu" -I"$SRC/Redesigned/Player" -I"$SRC/Shared/Player" -I"$HERE/.." \
     -iquote "$SRC/Core" -Wall -Wno-unused-parameter -Wno-deprecated-declarations \
-    "$OUT/ContextMenu.m" "$OUT/PlayerLyricLine.m" "$OUT/SongMenu.m" "$HERE/chapters-check.m" \
+    "$OUT/ContextMenu.m" "$OUT/PlayerLyricLine.m" "$OUT/SongMenu.m" "$HERE/chapters-check.m" "$HERE/../scene.m" \
     "$SRC/Redesigned/Player/PlayerMenu.m" "$SRC/Shared/ContextMenu/MenuLayout.m" \
     -I"$SRC/Shared/ContextMenu" "$OUT/SheetMenu.m" "$SRC/Shared/ContextMenu/MenuSettings.m" \
     "$SRC/Redesigned/ContextMenu/FireControl.m" "$SRC/Shared/ContextMenu/SGRContextMenuRows.m" \
@@ -40,6 +40,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Check</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.systemmenu.chapterscheck</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP" >/dev/null 2>&1

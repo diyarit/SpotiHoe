@@ -21,13 +21,22 @@ mkdir -p "$APP/Contents/MacOS"
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -isysroot "$SDK" \
     -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" -I"$SRC" \
-    "$HERE/margin-check.m" "$OUT/margin.m" "$SRC/Core/SGViewTree.m" -framework UIKit -framework Foundation \
+    "$HERE/margin-check.m" "$HERE/../scene.m" "$OUT/margin.m" "$SRC/Core/SGViewTree.m" -framework UIKit -framework Foundation \
     -framework CoreGraphics -framework QuartzCore -o "$APP/Contents/MacOS/lyric-margin"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>lyric-margin</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.player.lyricmargin</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP"

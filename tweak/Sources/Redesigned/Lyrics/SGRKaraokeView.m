@@ -1604,6 +1604,7 @@ static NSArray<SGKaraokeLine *> *withoutMade(NSArray<SGKaraokeLine *> *lines) {
     style.hiragana = SGFlag(SGKeyLyricsJapaneseKana, NO);
     if (japanese && SGFlag(SGKeyLyricsFurigana, NO)) style.furigana = [style furiganaAt:round(_fontSize * kFuriganaShare)];
     if (_hasNotes && SGFlag(SGKeyLyricsCulturalNotes, NO)) style.note = [style noteAt:round(_fontSize * kNoteShare)];
+    if (SGFlag(SGRKeyLyricsRhymes, NO)) style.rhymeColors = SGRKaraokeRhymeColors([self shownLines]);
     return style;
 }
 

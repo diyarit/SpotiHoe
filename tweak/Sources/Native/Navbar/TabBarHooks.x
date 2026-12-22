@@ -5,6 +5,7 @@
 //   ElementContentView<TabBarItemElement>, each with an SPTEncoreIconView and an SPTEncoreLabel.
 #import "Core/SGCore.h"
 #import "Navbar.h"
+#import "Shared/Haptics/Haptics.h"
 #import "Shared/Navigation/TabItems.h"
 #import "Settings/SGPage.h"
 
@@ -45,10 +46,40 @@ static void SGRequestTabBarLayout(UIView *bar) {
 }
 %end
 
+// The native bar's items are Spotify's own views, not UIControls: a second tap recognizer that never
+// cancels the item's touch feeds the optional tab-bar haptic (Chroma's "Tab bar taps").
+@interface SGTabTapHaptic : NSObject <UIGestureRecognizerDelegate>
+@end
+@implementation SGTabTapHaptic
++ (instancetype)shared {
+    static SGTabTapHaptic *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [SGTabTapHaptic new]; });
+    return shared;
+}
++ (void)tapped:(UITapGestureRecognizer *)tap {
+    if (tap.state == UIGestureRecognizerStateEnded) SGPlayTabTapFeedback();
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b {
+    return YES;
+}
+@end
+
+static char kTabTapKey;
+static void addTabTapHaptic(UIView *item) {
+    if (!item || objc_getAssociatedObject(item, &kTabTapKey)) return;
+    objc_setAssociatedObject(item, &kTabTapKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:SGTabTapHaptic.class action:@selector(tapped:)];
+    tap.cancelsTouchesInView = NO;
+    tap.delegate = [SGTabTapHaptic shared];
+    [item addGestureRecognizer:tap];
+}
+
 // The bar's own pass runs before Spotify has filled the row; the items lay out as they arrive.
 static void itemDidLayOut(UIView *item) {
     UIView *bar = SGStockBarOfTab(item);
     if (!bar) return;
+    addTabTapHaptic(item);
     SGRequestTabBarLayout(bar);
 }
 

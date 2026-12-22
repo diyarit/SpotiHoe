@@ -1569,8 +1569,13 @@ static void runChecks(UIWindow *window) {
     self.window = [[UIWindow alloc] initWithFrame:CGRectMake(0,0,200,200)];
     self.window.rootViewController = [UIViewController new];
     [self.window makeKeyAndVisible];
-    [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) { runChecks(self.window); }];
     return YES;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+    runChecks(self.window);
 }
 @end
 int main(int argc, char **argv) {

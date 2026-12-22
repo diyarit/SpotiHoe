@@ -194,6 +194,7 @@ id SGKaraokeTrackFor(NSString *trackID) {
 // lyrics-page links the real Settings/ framework, which has both.
 #ifndef SG_HARNESS_SETTINGS
 id SGChoiceRow(NSString *title, NSString *subtitle, NSString *key, NSArray *choices, NSInteger fallback) { return nil; }
+SGModRow *SGSwitchRow(NSString *title, NSString *subtitle, NSString *key) { return nil; }
 UIViewController *SGTopController(void) {
     // The harness owns this window; Catalyst may put an auxiliary window first in the scene.
     UIViewController *top = UIApplication.sharedApplication.delegate.window.rootViewController;

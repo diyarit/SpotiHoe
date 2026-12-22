@@ -152,13 +152,17 @@ static SGRPagePreview *homePreview(NSArray<NSString *> *shelves, NSDictionary<NS
         state[SGRKeyHomeHideDJ] = @(SGHidden(SGRKeyHomeHideDJ));
         state[SGRKeyHomeSongSuggestions] = @(SGHidden(SGRKeyHomeSongSuggestions));
         state[SGRKeyHomePreviews] = @(SGHidden(SGRKeyHomePreviews));
+        state[SGRKeyHomeHideFriday] = @(SGHidden(SGRKeyHomeHideFriday));
         state[SGRKeyHomeTopPicksFrom] = SGRHomeTopPicksFrom() ?: NSNull.null;
-        for (NSString *identity in shelves) state[SGRHomeShelfHideKey(identity)] = @(SGRHomeShelfHidden(identity));
+        for (NSString *identity in shelves) state[SGRHomeShelfHideKey(identity)] = @(SGHidden(SGRHomeShelfHideKey(identity)));
         return state;
     };
     card.apply = ^(SGRPagePreview *preview, NSDictionary *state) {
         BOOL (^on)(NSString *) = ^BOOL(NSString *key) { return [state[key] boolValue]; };
-        BOOL (^shelfHidden)(id) = ^BOOL(id identity) { return [identity isKindOfClass:NSString.class] && on(SGRHomeShelfHideKey(identity)); };
+        BOOL (^shelfHidden)(id) = ^BOOL(id identity) {
+            return [identity isKindOfClass:NSString.class] &&
+                (on(SGRHomeShelfHideKey(identity)) || (on(SGRKeyHomeHideFriday) && SGRHomeFridayShelf(identity)));
+        };
         // Top picks draws the shelf Cards from names, else the first one shown; never one switched off (HomeTopPicks.x).
         id from = state[SGRKeyHomeTopPicksFrom];
         NSUInteger source = NSNotFound;
@@ -237,6 +241,7 @@ UIViewController *SGRHomeSettingsPage(void) {
         playing,
         SGShownRow(SGL(@"settings.home.shortcuts.title", @"Shortcuts"), nil, SGRKeyHomeHideShortcuts),
         SGShownRow(SGL(@"settings.home.podcasts.title", @"Podcasts and audiobooks"), SGL(@"settings.home.podcasts.subtitle", @"The Podcasts and Audiobooks chips in Home's filter menu"), SGRKeyHomeHidePodcasts),
+        SGSwitchRow(SGL(@"settings.home.hide_friday.title", @"Hide Friday shelves"), SGL(@"settings.home.hide_friday.subtitle", @"New Music Friday and the other Friday shelves on Home"), SGRKeyHomeHideFriday),
         SGOptionRow(SGL(@"settings.home.keep_title.title", @"Title stays on scroll"), SGL(@"settings.home.keep_title.subtitle", @"The title, the avatar and the pill stay at the top as Home scrolls under them"), SGRKeyHomeKeepTitle),
         SGOptionRow(SGL(@"settings.home.song_suggestions.title", @"Song suggestions"), SGL(@"settings.home.song_suggestions.subtitle", @"Spotify's carousel of songs to try, when Home offers one"), SGRKeyHomeSongSuggestions),
         SGOptionRow(SGL(@"settings.home.previews.title", @"Video and playlist previews"), SGL(@"settings.home.previews.subtitle", @"The cards that play as Home scrolls"), SGRKeyHomePreviews),

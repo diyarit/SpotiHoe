@@ -124,6 +124,10 @@ static NSArray<SGModSection *> *sections(SGVibrationsPreview *preview, void (^ex
     });
     controlStrength.waitsOn = SGKeyControlHaptics;
 
+    SGModRow *tabs = SGOptionRow(SGL(@"settings.vibrations.tabs.title", @"Tab bar taps"), nil, SGKeyHapticsTabs);
+    tabs.changed = ^(BOOL on) { if (on) SGPlayTabTapFeedback(); };
+    SGWithSymbol(tabs, @"rectangle.bottomthird.inset.filled");
+
     void (^switched)(BOOL) = ^(BOOL on) {
         [NSNotificationCenter.defaultCenter postNotificationName:SGMusicHapticsSwitchesChangedNotification object:nil];
         [weakPreview reload];
@@ -164,7 +168,7 @@ static NSArray<SGModSection *> *sections(SGVibrationsPreview *preview, void (^ex
     systemOff.visible = ^BOOL { return SGMusicHapticsInBackground() && !SGSystemMusicHapticsOn(); };
 
     return @[
-        SGSection(nil, @[SGWithSymbol(controls, @"hand.tap"), controlStrength]),
+        SGSection(nil, @[SGWithSymbol(controls, @"hand.tap"), controlStrength, tabs]),
         SGSection(nil, @[SGWithSymbol(music, @"waveform"), musicStrength, follows, background, unlisted, status, systemOff]),
     ];
 }

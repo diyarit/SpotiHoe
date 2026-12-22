@@ -28,6 +28,8 @@ static const double kBreakCollapse = 0.5;
 @property (nonatomic) BOOL hangul, hiragana;
 // Filled on the layout worker before publication; source words are immutable and shared by snapshots.
 @property (nonatomic, copy) NSDictionary<NSArray *, SGLyricsPreparedExtras *> *extras;
+// Highlight rhymes: lowercase word -> its rhyme's colour, for the words of the song that rhyme at line ends.
+@property (nonatomic, copy) NSDictionary<NSString *, UIColor *> *rhymeColors;
 // How bright the pronunciation's waiting words and a romanized line are, waiting and sung, and the same for the
 // translation and a cultural note: the usual ones times the Text sizes page's brightness, never above white.
 @property (nonatomic, readonly) CGFloat spokenDim, spokenLit, translationDim, translationLit, noteDim, noteLit;
@@ -122,6 +124,7 @@ BOOL SGRKaraokeReadsRightToLeft(NSString *text);
 NSString *SGRKaraokeReadingFragment(NSString *reading, NSString *source, NSRange part);
 SGRKaraokeLayout *SGRKaraokeLayoutForLine(SGKaraokeLine *line, CGFloat width, SGRKaraokeStyle *style, NSInteger right);
 NSArray<SGKaraokeLine *> *SGRKaraokeLayoutSnapshots(NSArray<SGKaraokeLine *> *lines);
+NSDictionary<NSString *, UIColor *> *SGRKaraokeRhymeColors(NSArray<SGKaraokeLine *> *lines);
 BOOL SGRKaraokeTranslationsDiffer(NSArray<SGKaraokeLine *> *before, NSArray<SGKaraokeLine *> *after);
 BOOL SGRKaraokeSamePresentedLines(NSArray<SGKaraokeLine *> *a, NSArray<SGKaraokeLine *> *b);
 BOOL SGRKaraokeSameSourceLines(NSArray<SGKaraokeLine *> *a, NSArray<SGKaraokeLine *> *b);

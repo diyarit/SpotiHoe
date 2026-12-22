@@ -1408,6 +1408,16 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         });
     SGSearchIdentified(queueSwipeAction, SGRKeyPlayerQueueSwipeAction);
     queueSwipeAction.waitsOn = SGRKeyPlayerQueueSwipe;
+    SGModRow *hideChat = SGOptionRow(SGL(@"settings.player.buttons.chat.title", @"AI chat button"),
+                                     SGL(@"settings.player.buttons.chat.subtitle", @"Hide Spotify's AI chat button at the foot of the player"),
+                                     SGRKeyPlayerHideChat);
+    hideChat.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerButtonsDidChangeNotification object:nil]; };
+    SGSearchKeywords(hideChat, SGL(@"settings.player.buttons.chat.keywords", @"spotify ai agent assistant ask chat dots dotted circle icon footer bottom hide remove"));
+    SGModRow *hideBan = SGOptionRow(SGL(@"settings.player.buttons.ban.title", @"Don't play this button"),
+                                    SGL(@"settings.player.buttons.ban.subtitle", @"Hide the X beside the title in the player"),
+                                    SGRKeyPlayerHideBan);
+    hideBan.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerButtonsDidChangeNotification object:nil]; };
+    SGSearchKeywords(hideBan, SGL(@"settings.player.buttons.ban.keywords", @"x cross close dislike skip block ban hide remove title star"));
 
     NSMutableArray<SGModSection *> *sections = [backgroundSections(^SGModPage *{ return weakPlayerPage; },
         ^{ [weakPlayerPage backgroundChanged]; }, ^{ [weakPlayerPage noClipPicked]; }, ^{ [weakPlayerPage.preview holdField]; }) mutableCopy];
@@ -1430,6 +1440,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                                                   SGRKeyPlayerMusicClose)],
                        SGL(@"settings.player.controls.footer", @"Volume puts a slider under the controls for this iPhone, or the speaker's while Spotify plays on another device. "
                        @"Follow the cover paints the like, shuffle and repeat in the color of the song playing. Music app icons and Color the device button apply immediately. Some other controls require restarting Spotify.")),
+        SGNotedSection(SGL(@"settings.player.buttons.header", @"Buttons"), @[hideChat, hideBan], nil),
         SGNotedSection(SGL(@"settings.player.mini_player.header", @"Mini player"), SGRNowPlayingBarRows(),
                        SGL(@"settings.player.mini_player.footer", @"Apple Music style moves the mini player between two tabs as you scroll down."))]];
     [sections addObjectsFromArray:more];

@@ -21,6 +21,10 @@ static atomic_uint sg_beatSecBits;
 static atomic_uint_fast64_t sg_framesUntilCapture = 0;
 static atomic_uint_fast64_t sg_framesUntilSwitch = 0;
 static atomic_uint sg_generation = 0;
+static atomic_int sg_pendingArm = 0;
+static atomic_uint sg_pendingBeatSecBits;
+static atomic_uint_fast64_t sg_pendingFramesUntilCapture = 0;
+static atomic_uint_fast64_t sg_pendingFramesUntilSwitch = 0;
 
 typedef struct {
     atomic_uint_fast64_t rateBits;
@@ -144,6 +148,37 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
             atomic_store_explicit(&sg_tailRemainingFrames, (uint32_t)(sr * 2.4), memory_order_relaxed);
             atomic_store_explicit(&sg_mode, mode, memory_order_release);
         }
+    } else if (mode == SGEchoModeEchoTail) {
+        uint32_t tail = atomic_load_explicit(&sg_tailRemainingFrames, memory_order_relaxed);
+        tail = (tail > frames) ? (tail - (uint32_t)frames) : 0;
+        atomic_store_explicit(&sg_tailRemainingFrames, tail, memory_order_relaxed);
+        if (atomic_load_explicit(&sg_pendingArm, memory_order_acquire)) {
+            uint64_t cap = atomic_load_explicit(&sg_pendingFramesUntilCapture, memory_order_relaxed);
+            uint64_t sw = atomic_load_explicit(&sg_pendingFramesUntilSwitch, memory_order_relaxed);
+            cap = (cap > frames) ? (cap - frames) : 0;
+            sw = (sw > frames) ? (sw - frames) : 0;
+            atomic_store_explicit(&sg_pendingFramesUntilCapture, cap, memory_order_relaxed);
+            atomic_store_explicit(&sg_pendingFramesUntilSwitch, sw, memory_order_relaxed);
+            if (tail == 0) {
+                float beat = loadAtomicFloat(&sg_pendingBeatSecBits);
+                if (beat >= 0.30f && beat <= 1.00f) storeAtomicFloat(&sg_beatSecBits, beat);
+                atomic_store_explicit(&sg_pendingArm, 0, memory_order_relaxed);
+                atomic_store_explicit(&sg_framesUntilCapture, cap, memory_order_relaxed);
+                atomic_store_explicit(&sg_framesUntilSwitch, sw, memory_order_relaxed);
+                uint32_t newGen = atomic_fetch_add_explicit(&sg_generation, 1, memory_order_relaxed) + 1;
+                sg_lastGenSeen = newGen;
+                memset(sg_echoBuf, 0, sizeof(sg_echoBuf));
+                memset(sg_hpState, 0, sizeof(sg_hpState));
+                memset(sg_lpState, 0, sizeof(sg_lpState));
+                sg_writeIdx = 0;
+                mode = cap == 0 ? SGEchoModeCapturing : SGEchoModeArmed;
+                atomic_store_explicit(&sg_mode, mode, memory_order_release);
+            }
+        } else if (tail == 0) {
+            mode = SGEchoModeIdle;
+            atomic_store_explicit(&sg_mode, mode, memory_order_release);
+            return noErr;
+        }
     }
 
     BOOL silent = (*flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
@@ -202,22 +237,14 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
     }
     sg_writeIdx = (sg_writeIdx + frames) % kSGEchoRingFrames;
 
-    if (!capturing) {
-        uint32_t rem = atomic_load_explicit(&sg_tailRemainingFrames, memory_order_relaxed);
-        rem = (rem > frames) ? (rem - frames) : 0;
-        atomic_store_explicit(&sg_tailRemainingFrames, rem, memory_order_relaxed);
-        if (rem == 0) {
-            atomic_store_explicit(&sg_mode, SGEchoModeIdle, memory_order_release);
-        }
-        if (!direct) {
-            for (UInt32 c = 0; c < channels; c++) {
-                void *dst = data->mBuffers[split ? c : 0].mData;
-                for (UInt32 i = 0; i < frames; i++) {
-                    writeSample(dst, split ? i : i * channels + c, lanes[c][i], bytes, isFloat, fraction);
-                }
+    if (!capturing && !direct) {
+        for (UInt32 c = 0; c < channels; c++) {
+            void *dst = data->mBuffers[split ? c : 0].mData;
+            for (UInt32 i = 0; i < frames; i++) {
+                writeSample(dst, split ? i : i * channels + c, lanes[c][i], bytes, isFloat, fraction);
             }
-            *flags &= ~kAudioUnitRenderAction_OutputIsSilence;
         }
+        *flags &= ~kAudioUnitRenderAction_OutputIsSilence;
     }
     return noErr;
 }
@@ -226,6 +253,7 @@ void SGAutoMixEchoOutDSPRegister(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         storeAtomicFloat(&sg_beatSecBits, 0.50f);
+        storeAtomicFloat(&sg_pendingBeatSecBits, 0.50f);
         static const SGAudioProcessor processor = {prepareOutput, rendered};
         BOOL ok = SGAudioPipelineRegister(SGAudioStageAutoMix, &processor);
         SGLog(@"automix echo-out: registered SGAudioStageAutoMix=%d", ok);
@@ -235,8 +263,6 @@ void SGAutoMixEchoOutDSPRegister(void) {
 void SGAutoMixEchoOutDSPArm(double secondsUntilEnd, double beatSeconds) {
     if (!isfinite(secondsUntilEnd) || secondsUntilEnd <= 0.5) return;
     double beat = (isfinite(beatSeconds) && beatSeconds >= 0.30 && beatSeconds <= 1.00) ? beatSeconds : 0.50;
-    storeAtomicFloat(&sg_beatSecBits, (float)beat);
-
     uint64_t rateBits = atomic_load_explicit(&sg_hwFormat.rateBits, memory_order_relaxed);
     double sr = 0;
     memcpy(&sr, &rateBits, sizeof sr);
@@ -244,8 +270,19 @@ void SGAutoMixEchoOutDSPArm(double secondsUntilEnd, double beatSeconds) {
 
     double captureLead = beat * 2.0;
     double waitSecs = fmax(0.0, secondsUntilEnd - captureLead);
-    atomic_store_explicit(&sg_framesUntilCapture, (uint64_t)(waitSecs * sr), memory_order_relaxed);
-    atomic_store_explicit(&sg_framesUntilSwitch, (uint64_t)(secondsUntilEnd * sr), memory_order_relaxed);
+    uint64_t untilCapture = (uint64_t)(waitSecs * sr);
+    uint64_t untilSwitch = (uint64_t)(secondsUntilEnd * sr);
+    if (atomic_load_explicit(&sg_mode, memory_order_acquire) == SGEchoModeEchoTail) {
+        storeAtomicFloat(&sg_pendingBeatSecBits, (float)beat);
+        atomic_store_explicit(&sg_pendingFramesUntilCapture, untilCapture, memory_order_relaxed);
+        atomic_store_explicit(&sg_pendingFramesUntilSwitch, untilSwitch, memory_order_relaxed);
+        atomic_store_explicit(&sg_pendingArm, 1, memory_order_release);
+        return;
+    }
+    atomic_store_explicit(&sg_pendingArm, 0, memory_order_relaxed);
+    storeAtomicFloat(&sg_beatSecBits, (float)beat);
+    atomic_store_explicit(&sg_framesUntilCapture, untilCapture, memory_order_relaxed);
+    atomic_store_explicit(&sg_framesUntilSwitch, untilSwitch, memory_order_relaxed);
     atomic_fetch_add_explicit(&sg_generation, 1, memory_order_relaxed);
     atomic_store_explicit(&sg_mode, waitSecs <= 0.05 ? SGEchoModeCapturing : SGEchoModeArmed, memory_order_release);
 }
@@ -260,12 +297,24 @@ void SGAutoMixEchoOutDSPOnTrackSwitch(void) {
         atomic_store_explicit(&sg_tailRemainingFrames, (uint32_t)(sr * 2.4), memory_order_relaxed);
         atomic_store_explicit(&sg_mode, SGEchoModeEchoTail, memory_order_release);
     } else if (mode == SGEchoModeArmed) {
+        atomic_store_explicit(&sg_pendingArm, 0, memory_order_relaxed);
+        atomic_store_explicit(&sg_tailRemainingFrames, 0, memory_order_relaxed);
         atomic_store_explicit(&sg_mode, SGEchoModeIdle, memory_order_release);
     }
 }
 
 void SGAutoMixEchoOutDSPDisarm(void) {
+    atomic_store_explicit(&sg_pendingArm, 0, memory_order_relaxed);
+    atomic_store_explicit(&sg_tailRemainingFrames, 0, memory_order_relaxed);
     atomic_store_explicit(&sg_mode, SGEchoModeIdle, memory_order_release);
+}
+
+void SGAutoMixEchoOutDSPCancelPending(void) {
+    atomic_store_explicit(&sg_pendingArm, 0, memory_order_relaxed);
+}
+
+BOOL SGAutoMixEchoOutDSPIsTailing(void) {
+    return atomic_load_explicit(&sg_mode, memory_order_acquire) == SGEchoModeEchoTail;
 }
 
 NSString *SGAutoMixEchoOutDSPStatus(void) {

@@ -96,27 +96,41 @@ static void controlActed(UIControl *control, ControlKind kind, BOOL wasPaused) {
     SGLog(@"redesign haptics: %@ (%@) acted, kind %ld", control.accessibilityIdentifier ?: control.superview.accessibilityIdentifier, NSStringFromClass(control.class), (long)kind);
 }
 
+// A control inside a tab bar: UIKit's _UITabBarButton under a UITabBar, the redesign's SGRSystemTabBar
+// buttons, or the mod's own tab under Spotify's tab bar row.
+static BOOL isTabBarControl(UIControl *control) {
+    for (UIView *view = control; view; view = view.superview) {
+        if ([view isKindOfClass:UITabBar.class]) return YES;
+        if ([NSStringFromClass(view.class) containsString:@"TabBar"]) return YES;
+    }
+    return NO;
+}
+
 %hook UIControl
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+    BOOL tab = SGEnabled(SGKeyHapticsTabs) && isTabBarControl(self) && isTap(event);
     ControlKind kind = SGEnabled(SGKeyControlHaptics) ? kindOf(self) : ControlNone;
-    if (kind == ControlNone || !isTap(event)) {
+    if (kind == ControlNone && !tab) {
         %orig;
         return;
     }
     BOOL wasPaused = SGPlayerState().isPaused;
     %orig;
-    controlActed(self, kind, wasPaused);
+    if (tab) SGPlayTabTapFeedback();
+    if (kind != ControlNone) controlActed(self, kind, wasPaused);
 }
 
 - (void)sendAction:(UIAction *)action {
+    BOOL tab = SGEnabled(SGKeyHapticsTabs) && isTabBarControl(self);
     ControlKind kind = SGEnabled(SGKeyControlHaptics) ? kindOf(self) : ControlNone;
-    if (kind == ControlNone) {
+    if (kind == ControlNone && !tab) {
         %orig;
         return;
     }
     BOOL wasPaused = SGPlayerState().isPaused;
     %orig;
-    controlActed(self, kind, wasPaused);
+    if (tab) SGPlayTabTapFeedback();
+    if (kind != ControlNone) controlActed(self, kind, wasPaused);
 }
 %end
 

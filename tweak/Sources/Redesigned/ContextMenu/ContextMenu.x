@@ -27,6 +27,7 @@
 #import "PageURI.h"
 #import "Redesigned/BulkTranslation/BulkTranslation.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Redesigned/Player/Player.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SongMenu.h"
@@ -827,18 +828,28 @@ static UIMenuElement *withoutIcon(UIMenuElement *item) {
     return self.items ? SGRKeyPlayerMenuLayout : self.pageLayoutKey;
 }
 
+// Player > Buttons "Don't play this button": Spotify's own Hide row (slot 7, or its words) and the ban item.
+static BOOL banMenuAction(UIAction *action, BOOL playerItems) {
+    if (!playerItems || !SGFlag(SGRKeyPlayerHideBan, NO)) return NO;
+    if ([action.identifier isEqual:@"7"] || [action.identifier isEqual:@"hide"]) return YES;
+    NSString *title = action.title.lowercaseString;
+    return [title containsString:@"hide in this"] || [title containsString:@"don’t play"] || [title containsString:@"don't play"];
+}
+
 // Only the default player layout leaves Like (18) and Hide (7) in Spotify's group.
 - (NSArray *)arrangeRows:(NSArray *)groups slots:(NSMutableDictionary *)slots {
     BOOL custom = !SGRMenuLayoutIsDefault(self.layoutKey, _layout);
     NSMutableArray *result = [NSMutableArray array];
     for (UIMenuElement *element in groups) {
         if (![element isKindOfClass:UIMenu.class]) {
+            if ([element isKindOfClass:UIAction.class] && banMenuAction((UIAction *)element, self.items != nil)) continue;
             [result addObject:element];
             continue;
         }
         UIMenu *group = (UIMenu *)element;
         NSMutableArray *kept = [NSMutableArray array];
         for (UIAction *action in group.children) {
+            if (banMenuAction(action, self.items != nil)) continue;
             NSString *slot = !self.items ? nil : [action.identifier isEqual:@"18"] ? @"save" : [action.identifier isEqual:@"7"] ? @"hide" : nil;
             if ([_layout[@"hidden"] containsObject:slot ?: action.identifier]) continue;
             if (custom && !slot && ([_layout[@"main"] containsObject:action.identifier] || [_layout[@"more"] containsObject:action.identifier])) {

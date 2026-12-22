@@ -993,8 +993,11 @@ void SGRHarnessRunAutoMix(UIWindow *window, UIViewController *durationUnit, UIVi
         check(D, @"off", says(@"Every song plays to its end", @"AutoMix is off") && r.from == 8 && r.to == 8 && r.steps == 0,
               [NSString stringWithFormat:@"%@, the incoming curve %@", said(), riseSaid(r)]);
         check(D, @"off: a gray divider in the middle", greyDividerAt8(), dividerSaid());
-        check(D, @"the rows around it, off", [rowTitles(0) isEqualToArray:@[@"AutoMix", @"Style", @"Blend length"]] && rowTitles(1).count == 0,
-              [NSString stringWithFormat:@"%@ then %@", rowTitles(0), rowTitles(1)]);
+        check(D, @"the rows around it, off",
+              [rowTitles(0) isEqualToArray:@[@"AutoMix", @"Style", @"Blend length"]] &&
+              [rowTitles(1) isEqualToArray:@[@"On-device dual-deck mix", @"Clash echo-out", @"Smart queue shuffle", @"Keep hand-queued first"]] &&
+              rowTitles(2).count == 0,
+              [NSString stringWithFormat:@"%@ then %@ then %@", rowTitles(0), rowTitles(1), rowTitles(2)]);
         writes = SGRHarnessSettingWrites();
     });
     stepOnFrame(^{
@@ -1014,8 +1017,11 @@ void SGRHarnessRunAutoMix(UIWindow *window, UIViewController *durationUnit, UIVi
               && r.onBeats && r.steps == 10 && r.slopes == 0, [NSString stringWithFormat:@"%@, %@", said(), riseSaid(r)]);
         check(D, @"beat-matched: every corner rounded", r.sharp == 0 && pointsOf(layerNamed(preview.layer, @"divider")).count == 0,
               [NSString stringWithFormat:@"%@, %@", riseSaid(r), dividerSaid()]);
-        check(D, @"the rows around it, on", [rowTitles(1) isEqualToArray:@[@"Transitions in the progress bar", @"Transitions in the queue", @"Artwork moves with the mix"]],
-              [NSString stringWithFormat:@"%@ then %@", rowTitles(0), rowTitles(1)]);
+        check(D, @"the rows around it, on",
+              [rowTitles(1) isEqualToArray:@[@"On-device dual-deck mix", @"Clash echo-out", @"Smart queue shuffle", @"Keep hand-queued first"]] &&
+              rowTitles(2).count == 3 && [rowTitles(2)[0] isEqualToString:@"Transitions in the progress bar"] &&
+              [rowTitles(2)[1] isEqualToString:@"Transitions in the queue"],
+              [NSString stringWithFormat:@"%@ then %@ then %@", rowTitles(0), rowTitles(1), rowTitles(2)]);
     });
     for (NSNumber *length in @[@1, @12, @5]) {
         // Away to another page, the settings changed there as Spotify's Playback page would, and back.
@@ -1059,8 +1065,8 @@ void SGRHarnessRunAutoMix(UIWindow *window, UIViewController *durationUnit, UIVi
         [toggle sendActionsForControlEvents:UIControlEventValueChanged];
     });
     stepUntil(@"preview switched off", ^BOOL { return says(@"Every song plays to its end", @"AutoMix is off"); }, ^{
-        check(D, @"off again from the switch", says(@"Every song plays to its end", @"AutoMix is off") && rowTitles(1).count == 0,
-              [NSString stringWithFormat:@"%@, the player's rows %@", said(), rowTitles(1)]);
+        check(D, @"off again from the switch", says(@"Every song plays to its end", @"AutoMix is off") && rowTitles(2).count == 0,
+              [NSString stringWithFormat:@"%@, the player's rows %@", said(), rowTitles(2)]);
     });
     stepOnFrame(^{
         [window.rootViewController dismissViewControllerAnimated:NO completion:nil];

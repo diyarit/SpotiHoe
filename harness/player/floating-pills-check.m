@@ -1866,10 +1866,14 @@ static void runChecks(void) {
 @interface FloatingCheckApp : UIResponder <UIApplicationDelegate>
 @end
 @implementation FloatingCheckApp
-- (void)startChecks { runChecks(); }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-    [self performSelector:@selector(startChecks) withObject:nil afterDelay:0];
     return YES;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+    runChecks();
 }
 @end
 

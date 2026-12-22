@@ -4,4 +4,6 @@ void SGAutoMixEchoOutDSPRegister(void);
 void SGAutoMixEchoOutDSPArm(double secondsUntilEnd, double beatSeconds);
 void SGAutoMixEchoOutDSPOnTrackSwitch(void);
 void SGAutoMixEchoOutDSPDisarm(void);
+void SGAutoMixEchoOutDSPCancelPending(void);
+BOOL SGAutoMixEchoOutDSPIsTailing(void);
 NSString *SGAutoMixEchoOutDSPStatus(void);

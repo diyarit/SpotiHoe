@@ -786,7 +786,7 @@ static UIColor *fadeShade(UIColor *color, CGFloat black) {
     if (!field || field.window != window) {
         field = nil;
         for (UIView *up = self.superview; up && !field; up = up.superview) {
-            for (UIView *sub in up.subviews) if ([sub isKindOfClass:SGRArtworkField.class]) { field = (SGRArtworkField *)sub; break; }
+            for (UIView *sub in up.subviews) if (SGClassNamed(sub.class, @"SGRArtworkField")) { field = (SGRArtworkField *)sub; break; }
         }
         _field = field;
     }

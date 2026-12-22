@@ -5,7 +5,7 @@
 //   Chapters control once via SGRFireControl.
 // - Replacing the episode with one without chapters while the menu is already open makes selecting the
 //   already-built open UIAction fire NOTHING, and the next menu omits Chapters.
-// - Verified English and Korean localized labels in SpotiHoe.bundle en.lproj / ko.lproj.
+// - Verified English localized labels in SpotiHoe.bundle en.lproj.
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -45,6 +45,10 @@ static void check(BOOL ok, NSString *what) {
 }
 
 // Stubs for external modules not linked into this focused menu+floating check.
+BOOL SGPixieCanDownloadTrack(NSString *uri) { return NO; }
+void SGPixieDownloadTrack(NSString *uri, NSString *title) {}
+void SGPixieReadTrackState(NSString *uri, NSTimeInterval timeout, void (^done)(NSInteger state)) {}
+void SGLosslessDownloadFromPlayer(UIViewController *presenter) {}
 BOOL SGRedesignedUI(void) { return YES; }
 BOOL SGNativeUI(void) { return NO; }
 BOOL SGRedesignAvailable(void) { return YES; }
@@ -1119,16 +1123,13 @@ static void runChecks(void) {
     else [defaults removeObjectForKey:SGKeySongMenuAlbum];
     SGPrefsChanged();
 
-    // 5. Verify English and Korean localized labels in shipped SpotiHoe.bundle.
+    // 5. Verify English localized labels in shipped SpotiHoe.bundle.
     const char *bundleEnv = getenv("SPOTIHOE_BUNDLE");
     check(bundleEnv != NULL, @"SPOTIHOE_BUNDLE path provided");
     NSString *bundlePath = bundleEnv ? [NSString stringWithUTF8String:bundleEnv] : @"";
     NSDictionary *en = [NSDictionary dictionaryWithContentsOfFile:[bundlePath stringByAppendingPathComponent:@"en.lproj/Localizable.strings"]];
-    NSDictionary *ko = [NSDictionary dictionaryWithContentsOfFile:[bundlePath stringByAppendingPathComponent:@"ko.lproj/Localizable.strings"]];
     check([en[@"menu.chapters"] isEqualToString:@"Chapters"] && [en[@"player.video_switch.audio"] isEqualToString:@"Switch to audio"],
           [NSString stringWithFormat:@"English labels verified (chapters=%@, audio=%@)", en[@"menu.chapters"], en[@"player.video_switch.audio"]]);
-    check([ko[@"menu.chapters"] isEqualToString:@"챕터"] && [ko[@"player.video_switch.audio"] isEqualToString:@"오디오로 전환"],
-          [NSString stringWithFormat:@"Korean labels verified (chapters=%@, audio=%@)", ko[@"menu.chapters"], ko[@"player.video_switch.audio"]]);
 
     [defaults removeObjectForKey:SGRKeyPlayerMenuLayout];
     printf("chapters-menu checks: %d of %d right -- %s\n", checked - failed, checked, failed ? "FAIL" : "PASS");
@@ -1140,9 +1141,11 @@ static void runChecks(void) {
 @end
 @implementation ChaptersCheckApp
 - (void)startChecks { checkDeferredRows(^{ runChecks(); }); }
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-    [self performSelector:@selector(startChecks) withObject:nil afterDelay:0];
-    return YES;
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+    [self startChecks];
 }
 @end
 

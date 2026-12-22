@@ -9,3 +9,9 @@ xcrun clang -fobjc-arc -fblocks -Wno-objc-property-implementation \
     -I"$HERE/../shared/foundation" -I"$SRC" -I"$SRC/Shared/AutoMix" "$HERE/check.m" "$FACTS_SOURCE" \
     -framework Foundation -o "$OUT/automix-facts-check"
 "$OUT/automix-facts-check"
+sh "$HERE/runtime-check.sh"
+sh "$HERE/echo-check.sh"
+sh "$HERE/dualdeck-check.sh"
+sh "$HERE/metadata-check.sh"
+sh "$HERE/analyzer-check.sh"
+sh "$HERE/bridge-check.sh"

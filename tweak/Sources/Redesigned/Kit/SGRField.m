@@ -231,9 +231,7 @@ SGRArtworkField *SGRPageFieldIn(UIView *page, const void *key, NSString *pageNam
 static const CGFloat kFallbackHeight = 874;   // a window-less field sizes for an iPhone 17 Pro
 
 // Where the color starts fading to black and where it is black, as shares of the window's height:
-// the redesign is AMOLED throughout (SGRAmoled.x).
-const CGFloat SGRFieldBlackFrom = 0.55, SGRFieldBlackTo = 1;
-
+// the redesign is AMOLED throughout (SGRAmoled.x); the values are in SGRField.h.
 static CGFloat windowHeight(UIView *view) {
     CGFloat height = view.window.bounds.size.height;
     return height > 0 ? height : kFallbackHeight;

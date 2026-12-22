@@ -37,6 +37,8 @@ void SGAddPlayerStateObserver(id<SGPlayerStateObserver> value) { observer = valu
 // The dual deck controller is not linked here; its facts fallback reads this probe as "no deck running".
 BOOL SGAutoMixDualDeckCurrentWindow(NSString **outFromURI, NSString **outToURI, double *outStart, double *outEnd,
                                     double *inStart, double *inEnd) { return NO; }
+static BOOL g_contextAllowed = YES;
+BOOL SGAutoMixContextAllowed(NSString *uri) { return g_contextAllowed; }
 NSString *SGURIString(id value) {
     return [value isKindOfClass:NSString.class] ? value :
         [value isKindOfClass:NSURL.class] ? [value absoluteString] : nil;
@@ -100,7 +102,13 @@ int main(void) {
         fixture();
         state.contextURI = @"spotify:album:test";
         report();
-        require(!SGAutoMixCurrentTransition(), @"ordered album gapless despite crossfade setting");
+        require(SGAutoMixCurrentTransition().kind == SGTransitionKindCrossfade,
+                @"album context with Where>Albums on shows the crossfade");
+        g_contextAllowed = NO;
+        report();
+        require(!SGAutoMixCurrentTransition(), @"a context the Where switches disallow has no transition");
+        g_contextAllowed = YES;
+        fixture();
         fixture();
         settings = (SGTransitionSettings){NO, NO, 5000};
         report();

@@ -76,6 +76,21 @@ UIViewController *SGRPlaylistSettingsPage(void) {
     NSString *coverName = SGL(@"settings.playlist.open_cover_on_tap.title", @"Open cover on tap");
     NSString *pillsName = SGL(@"settings.playlist.hide.pills.title", @"Curation pills");
     NSString *sortMixName = SGL(@"settings.playlist.sort_mix.title", @"Sort and Mix");
+    NSArray<NSString *> *likedShades = @[SGL(@"settings.playlist.liked.background.off", @"Off"),
+                                         SGL(@"settings.playlist.liked.background.blue", @"Blue"),
+                                         SGL(@"settings.playlist.liked.background.azure", @"Blue to azure"),
+                                         SGL(@"settings.playlist.liked.background.cobalt", @"Cobalt"),
+                                         SGL(@"settings.playlist.liked.background.navy", @"Night navy")];
+    SGModRow *likedBackground = SGMenuRow(SGL(@"settings.playlist.liked.background.title", @"Background"), likedShades,
+        ^NSString *{
+            NSInteger shade = SGInt(SGRKeyLikedBackground, 1);
+            return likedShades[(shade < 0 || shade >= (NSInteger)likedShades.count) ? 1 : (NSUInteger)shade];
+        }, ^(NSInteger index) {
+            SGSetInt(SGRKeyLikedBackground, index);
+            SGRPlaylistRefreshLikedBackground();
+        });
+    SGSearchIdentified(likedBackground, SGRKeyLikedBackground);
+    SGSearchKeywords(likedBackground, SGL(@"settings.playlist.liked.background.keywords", @"liked songs favourites hearts colour color gradient blue navy cobalt azure theme"));
     return SGRPagePreviewPage(SGL(@"settings.playlist.title", @"Playlists"), playlistPreview(coverName, pillsName, sortMixName), SGRestartNote, @[
         SGSection(SGL(@"settings.playlist.cover.header", @"Cover"), @[
             SGChoiceRow(SGL(@"settings.playlist.cover_layout", @"Cover layout"), nil, SGRKeyPlaylistFullCover,
@@ -100,6 +115,8 @@ UIViewController *SGRPlaylistSettingsPage(void) {
         ]),
         SGSection(SGL(@"settings.playlist.tracks.header", @"Tracks"), @[
             SGOptionRow(SGL(@"settings.playlist.track_list_fade.title", @"Track list fade"), SGL(@"settings.playlist.track_list_fade.subtitle", @"Fade the list and page colour to black toward the bottom; off keeps a flat colour"), SGRKeyTrackListFade),
+            SGOptionRow(SGL(@"settings.playlist.pull_to_find.title", @"Pull down to search the playlist"),
+                        SGL(@"settings.playlist.pull_to_find.subtitle", @"Pull the playlist down from its top to open Find, with the keyboard up"), SGRKeyPlaylistPullToFind),
         ]),
         SGSection(SGL(@"settings.playlist.hide_on_page.header", @"Hide on a playlist's page"), @[
             SGSwitchRow(pillsName, SGL(@"settings.playlist.hide.pills.subtitle", @"Add, Mix, Sort and the rest, over the first track"),
@@ -112,5 +129,6 @@ UIViewController *SGRPlaylistSettingsPage(void) {
             SGSwitchRow(sortMixName, SGL(@"settings.playlist.sort_mix.subtitle", @"At the top of a playlist's ⋯ menu"),
                         SGRKeyPlaylistMenuSortMix),
         ], SGL(@"settings.playlist.sort_mix.note", @"The two curation pills the ⋯ menu does not already offer, so they stay a tap away with the pills hidden.")),
+        SGSection(SGL(@"settings.playlist.liked.header", @"Liked Songs"), @[likedBackground]),
     ]);
 }

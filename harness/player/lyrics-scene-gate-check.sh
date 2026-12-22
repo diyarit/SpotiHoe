@@ -189,7 +189,7 @@ xcrun clang -target $(uname -m)-apple-ios17.0-macabi -fobjc-arc -g -O0 -isysroot
     -I"$SRC" -I"$SRC/Redesigned/Player" -I"$SRC/Redesigned/Lyrics" -I"$HERE" -I"$HERE/.." \
     -Wall -Wno-unused-parameter -Wno-unused-function -Wno-deprecated-declarations \
     "$OUT/LyricsPage.m" "$OUT/PlayerLyricLine.m" "$OUT/PlayerLyricsGate.m" "$OUT/KaraokeGate.m" \
-    "$HERE/lyrics-scene-gate-check.m" \
+    "$HERE/lyrics-scene-gate-check.m" "$HERE/../scene.m" \
     $( [ -f "$SRC/Redesigned/Lyrics/SGRKaraokeLayout.m" ] && echo "$SRC/Redesigned/Lyrics/SGRKaraokeLayout.m" ) \
     $( [ -f "$SRC/Redesigned/Lyrics/SGRKaraokeRows.m" ] && echo "$SRC/Redesigned/Lyrics/SGRKaraokeRows.m" ) \
     "$SRC/Redesigned/Lyrics/LyricsText.m" "$SRC/Redesigned/Lyrics/LyricsLook.m" \
@@ -214,6 +214,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>SceneGate</string>
 <key>CFBundleIdentifier</key><string>com.d4rkit.spotihoe.player.lyricsscenegate</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>SGRHarnessScene</string>
+</dict></array>
+</dict></dict>
+
 </dict></plist>
 PLIST
 codesign -f -s - "$APP" >/dev/null 2>&1

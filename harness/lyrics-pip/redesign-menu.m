@@ -1,6 +1,11 @@
 #import "tests.h"
 #import "../../tweak/Sources/Redesigned/Player/PlayerMenu.m"
 
+BOOL SGPixieCanDownloadTrack(NSString *uri) { return NO; }
+void SGPixieDownloadTrack(NSString *uri, NSString *title) {}
+void SGPixieReadTrackState(NSString *uri, NSTimeInterval timeout, void (^done)(NSInteger state)) {}
+void SGLosslessDownloadFromPlayer(UIViewController *presenter) {}
+
 // ContextMenu.x's button beside the title, kept with the items it was handed; the title row's buttons are not under test.
 // The button stands in the player's window, as Spotify's ⋯ (the test source) does. It is not put in the row: UIKit
 // would take the source's stand-in window for a real one as it adds it.

@@ -13,6 +13,7 @@ static const double kShortest = 1, kLongest = 12, kUnread = 5;
 
 // The blend length as the slider shows it.
 static double blendSeconds(void) {
+    if (SGFlag(SGKeyAutoMix, NO)) return SGAutoMixBlendSeconds();
     SGTransitionSettings s;
     return SGTransitionSettingsRead(&s) ? MAX(kShortest, MIN(kLongest, s.milliseconds / 1000.0)) : kUnread;
 }
@@ -93,6 +94,15 @@ UIViewController *SGAutoMixSettingsPage(void) {
         ^NSString *(double value) { return [NSString stringWithFormat:SGL(@"settings.automix.blendlength.format", @"%ld s"), lround(value)]; });
     blend.waitsOn = SGKeyAutoMix;
 
+    NSArray<SGModRow *> *where = @[
+        engineRow(SGL(@"settings.automix.where.playlists.title", @"Playlists"), nil, SGKeyAutoMixPlaylists),
+        engineRow(SGL(@"settings.automix.where.likedsongs.title", @"Liked Songs"), nil, SGKeyAutoMixLikedSongs),
+        engineRow(SGL(@"settings.automix.where.albums.title", @"Albums"), nil, SGKeyAutoMixAlbums),
+        engineRow(SGL(@"settings.automix.where.radio.title", @"Artists and radio"), nil, SGKeyAutoMixRadio),
+        engineRow(SGL(@"settings.automix.where.queue.title", @"Queued songs"), nil, SGKeyAutoMixQueue),
+        engineRow(SGL(@"settings.automix.where.autoplay.title", @"Autoplay"), nil, SGKeyAutoMixAutoplay),
+    ];
+
     NSArray<SGModRow *> *engine = @[
         engineRow(SGL(@"settings.automix.dualdeck.title", @"On-device dual-deck mix"),
                   SGL(@"settings.automix.dualdeck.subtitle", @"Beat-matched isolator and bass swap for Lossless tracks"),
@@ -120,6 +130,7 @@ UIViewController *SGAutoMixSettingsPage(void) {
         note = [NSString stringWithFormat:@"%@ %@", SGL(@"settings.automix.footer.note", @"AutoMix needs Premium, or Spoof Premium under Premium, ads & privacy."), note];
     SGAutoMixPage *page = [[SGAutoMixPage alloc] initWithTitle:SGL(@"settings.automix.title", @"AutoMix") intro:nil sections:@[
         SGNotedSection(nil, @[toggle, style, blend], note),
+        SGSection(SGL(@"settings.automix.where.section", @"Where"), where),
         SGSection(SGL(@"settings.automix.engine.section", @"Engine"), engine),
         SGNotedSection(nil, player, SGL(@"settings.automix.player.footer", @"In the redesigned player. The progress bar and the cover show crossfades only, as Spotify gives no times for a beat-matched blend.")),
     ] footer:nil];

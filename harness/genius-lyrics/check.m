@@ -65,10 +65,12 @@ static id (^sg_meaningReply)(NSURLRequest *, NSInteger *);
 @implementation SGLyricsQuery
 @end
 NSInteger SGInt(NSString *key, NSInteger fallback) { return [key isEqual:SGKeyLyricsMeanings] ? SGLyricsMeaningsAll : fallback; }
+BOOL SGFlag(NSString *key, BOOL fallback) { return fallback; }
 NSString *SGL(NSString *key, NSString *english) { return english; }
 void SGLyricsSourceRequest(NSURL *url, NSDictionary *headers, NSData *body, void (^done)(NSData *, NSInteger)) { done(nil, 404); }
 void SGLyricsSourceRequestIn(SGLyricsRequestContext *context, NSURL *url, NSDictionary *headers, NSData *body, void (^done)(NSData *, NSInteger)) { done(nil, 404); }
 SGModRow *SGChoiceRow(NSString *title, NSString *subtitle, NSString *key, NSArray<NSString *> *choices, NSInteger fallback) { return nil; }
+SGModRow *SGSwitchRow(NSString *title, NSString *subtitle, NSString *key) { return nil; }
 SPTPlayerTrack *SGKaraokeTrackFor(NSString *trackID) {
     HarnessMeaningTrack *track = [HarnessMeaningTrack new];
     track.trackTitle = @"Song"; track.artistName = @"Singer";

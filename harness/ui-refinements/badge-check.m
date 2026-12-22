@@ -12,6 +12,7 @@
 BOOL SGRedesignedUI(void) { const char *look = getenv("LOOK"); return look && strcmp(look, "redesign") == 0; }
 BOOL SGRedesignAvailable(void) { return YES; }
 UIColor *SGRSecondary(void) { return UIColor.grayColor; }
+void SGRRowBackdropsScrolled(UIScrollView *scroll) {}
 BOOL SGNativeUI(void) { return !SGRedesignedUI(); }
 void SGNowPlayingSetHideExplicit(BOOL hide) {}
 static NSUInteger checks;

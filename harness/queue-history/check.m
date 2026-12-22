@@ -487,15 +487,21 @@ static void run(void) {
 @interface QueueApp : UIResponder <UIApplicationDelegate>
 @end
 @implementation QueueApp
+- (UIWindow *)window { return window; }
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 402, 600)];
     window.rootViewController = [UIViewController new];
     [window makeKeyAndVisible];
-    [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(NSTimer *timer) { run(); }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         HARNESS_FAIL(@"queue history checks did not finish");
     });
     return YES;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)application {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+    run();
 }
 @end
 int main(int argc, char **argv) {

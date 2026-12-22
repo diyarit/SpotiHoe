@@ -38,21 +38,28 @@ NSInteger SGAutoMixBlendSeconds(void) {
     return MAX(1, MIN(12, SGInt(SGKeyAutoMixLength, 5)));
 }
 
+static BOOL whereOn(NSString *key) {
+    return SGFlag(key, YES);
+}
+
 BOOL SGAutoMixContextAllowed(NSString *uri) {
     if (![uri isKindOfClass:NSString.class]) return NO;
     if ([uri hasPrefix:@"context://"]) uri = [uri substringFromIndex:10];
     NSArray<NSString *> *parts = [uri componentsSeparatedByString:@":"];
     if (parts.count < 2 || ![parts[0] isEqualToString:@"spotify"]) return NO;
     NSString *kind = parts[1];
-    if (parts.count == 2) return [kind isEqualToString:@"collection"];
-    if ([kind isEqualToString:@"collection"] || [kind isEqualToString:@"user"]) {
-        return [parts.lastObject isEqualToString:@"tracks"] ||
-               [parts.lastObject isEqualToString:@"collection"] ||
-               [parts containsObject:@"playlist"];
+    if ([kind isEqualToString:@"playlist"]) return whereOn(SGKeyAutoMixPlaylists);
+    if ([kind isEqualToString:@"album"]) return whereOn(SGKeyAutoMixAlbums);
+    if ([kind isEqualToString:@"collection"]) return whereOn(SGKeyAutoMixLikedSongs);
+    if ([kind isEqualToString:@"artist"] || [kind isEqualToString:@"station"] || [kind isEqualToString:@"radio"])
+        return whereOn(SGKeyAutoMixRadio);
+    if ([kind isEqualToString:@"user"]) {
+        if ([parts containsObject:@"playlist"]) return whereOn(SGKeyAutoMixPlaylists);
+        if ([parts.lastObject isEqualToString:@"tracks"] || [parts.lastObject isEqualToString:@"collection"] ||
+            [parts containsObject:@"collection"])
+            return whereOn(SGKeyAutoMixLikedSongs);
     }
-    return [kind isEqualToString:@"playlist"] || [kind isEqualToString:@"album"] ||
-           [kind isEqualToString:@"station"] || [kind isEqualToString:@"radio"] ||
-           [kind isEqualToString:@"artist"];
+    return NO;
 }
 
 BOOL SGAutoMixTrackAllowed(NSString *uri, NSString *provider) {
@@ -91,8 +98,8 @@ NSDictionary *SGAutoMixContextMetadata(NSString *uri, NSDictionary *metadata) {
     NSMutableDictionary *patched = metadata ? [metadata mutableCopy] : [NSMutableDictionary dictionary];
     patched[@"automix.mode"] = @"regular";
     patched[@"automix.ignore_setting"] = @"true";
-    patched[@"automix.queue"] = @"true";
-    patched[@"automix.autoplay"] = @"true";
+    patched[@"automix.queue"] = SGFlag(SGKeyAutoMixQueue, YES) ? @"true" : @"false";
+    patched[@"automix.autoplay"] = SGFlag(SGKeyAutoMixAutoplay, YES) ? @"true" : @"false";
     return patched;
 }
 

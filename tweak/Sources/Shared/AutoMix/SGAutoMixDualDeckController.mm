@@ -93,6 +93,10 @@ struct DecodedTrackSource {
         }
 
         totalFrames = static_cast<int64_t>(std::llround(static_cast<double>(fileFrames) * (sampleRate / fileFmt.mSampleRate)));
+        if (totalFrames <= 0) {
+            close();
+            return false;
+        }
         cursorFrame = -1;
         interleaveScratch.resize(kRenderScratchFrames * 2, 0.0f);
         return true;
@@ -157,6 +161,8 @@ struct DualDeckContext {
     std::atomic<bool> flushRingsRequested{false};
     std::atomic<int64_t> framesUntilMix{0};
     std::atomic<double> outStartSec{0.0};
+    std::atomic<uint64_t> handoverTargetBits{0};
+    std::atomic<int> renderInside{0};
 
     SGAutoMixAbortState abortState;
     SGAutoMixDualDeckEngine engine;
@@ -164,9 +170,18 @@ struct DualDeckContext {
     SGAudioRingBuffer *deckARing = nullptr;
     SGAudioRingBuffer *deckBRing = nullptr;
 
+    struct RingCarry {
+        float pcm[kRingMaxFrames * 2]{};
+        uint32_t frames = 0;
+        uint32_t offset = 0;
+        uint64_t generation = 0;
+    };
+    RingCarry carryA, carryB;
+
     double sampleRate = 48000.0;
     double stretchRateA = 1.0;
     double stretchRateB = 1.0;
+    int64_t inputCueFrameB = 0;
     size_t entryFadeSamples = 240;
     size_t entryFadeElapsed = 0;
     size_t blendTotalSamples = 48000 * 6;
@@ -201,8 +216,15 @@ struct DualDeckContext {
 };
 
 static DualDeckContext g_ctx;
+static std::atomic<uint64_t> g_failedGeneration{0};
 static dispatch_queue_t g_producerQueue;
 static BOOL g_observersInstalled = NO;
+
+static void noteArmFailure(uint64_t gen) {
+    if (gen == g_ctx.generation.load(std::memory_order_acquire)) {
+        g_failedGeneration.store(gen, std::memory_order_release);
+    }
+}
 
 static os_unfair_lock g_windowLock = OS_UNFAIR_LOCK_INIT;
 static NSString *g_windowFromURI;
@@ -307,22 +329,38 @@ static void analyzeTrackCached(NSString *uri, NSString *path, double *outBPM, do
     }
 }
 
-static bool popRingStereo(SGAudioRingBuffer *ring, uint64_t gen, float *outL, float *outR, size_t frames) {
+struct RenderUseScope {
+    RenderUseScope() { g_ctx.renderInside.fetch_add(1, std::memory_order_acq_rel); }
+    ~RenderUseScope() { g_ctx.renderInside.fetch_sub(1, std::memory_order_acq_rel); }
+};
+
+static bool popRingStereo(SGAudioRingBuffer *ring, DualDeckContext::RingCarry &carry, uint64_t gen, float *outL, float *outR, size_t frames) {
     if (!ring || frames == 0) return false;
+    if (carry.generation != gen) {
+        carry.generation = gen;
+        carry.frames = 0;
+        carry.offset = 0;
+    }
     size_t done = 0;
     while (done < frames) {
-        SGAudioStamp stamp{};
-        if (!SGAudioRingRead(ring, &stamp, g_ctx.ringInterleaved)) {
-            std::fill_n(outL + done, frames - done, 0.0f);
-            std::fill_n(outR + done, frames - done, 0.0f);
-            return done > 0;
+        if (carry.offset >= carry.frames) {
+            SGAudioStamp stamp{};
+            if (!SGAudioRingRead(ring, &stamp, carry.pcm)) {
+                std::fill_n(outL + done, frames - done, 0.0f);
+                std::fill_n(outR + done, frames - done, 0.0f);
+                return done > 0;
+            }
+            if (stamp.generation != gen) continue;
+            carry.frames = std::min<uint32_t>(stamp.frames, kRingMaxFrames);
+            carry.offset = 0;
+            if (carry.frames == 0) continue;
         }
-        if (stamp.generation != gen) continue;
-        const size_t copyCount = std::min<size_t>(stamp.frames, frames - done);
+        const size_t copyCount = std::min<size_t>(carry.frames - carry.offset, frames - done);
         for (size_t i = 0; i < copyCount; ++i) {
-            outL[done + i] = g_ctx.ringInterleaved[i * 2];
-            outR[done + i] = g_ctx.ringInterleaved[i * 2 + 1];
+            outL[done + i] = carry.pcm[(carry.offset + i) * 2];
+            outR[done + i] = carry.pcm[(carry.offset + i) * 2 + 1];
         }
+        carry.offset += static_cast<uint32_t>(copyCount);
         done += copyCount;
     }
     return true;
@@ -330,16 +368,18 @@ static bool popRingStereo(SGAudioRingBuffer *ring, uint64_t gen, float *outL, fl
 
 static void drainRing(SGAudioRingBuffer *ring) {
     if (!ring) return;
+    float discard[kRingMaxFrames * 2];
     SGAudioStamp stamp{};
-    while (SGAudioRingRead(ring, &stamp, g_ctx.ringInterleaved)) {}
+    while (SGAudioRingRead(ring, &stamp, discard)) {}
 }
 
 static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *status) {
     int phaseInt = g_ctx.phase.load(std::memory_order_acquire);
     if (phaseInt == static_cast<int>(DualDeckPhase::Idle) ||
-        !data || data->mNumberBuffers < 2 || frames == 0) {
+        !data || data->mNumberBuffers < 2 || frames == 0 || frames > kRenderScratchFrames) {
         return false; // 100% bit-exact passthrough
     }
+    RenderUseScope renderUse;
 
     if (phaseInt == static_cast<int>(DualDeckPhase::Armed)) {
         const int64_t rem = g_ctx.framesUntilMix.fetch_sub(static_cast<int64_t>(frames), std::memory_order_acq_rel) - static_cast<int64_t>(frames);
@@ -362,11 +402,15 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
     if (!outL || !outR) return false;
 
     // Drain Spotify's native PCM into scratchNative so Spotify's internal clock never stalls.
-    AudioBufferList nativeABL{};
-    nativeABL.mNumberBuffers = 2;
-    nativeABL.mBuffers[0] = {1, static_cast<UInt32>(n * sizeof(float)), g_ctx.scratchNativeL};
-    nativeABL.mBuffers[1] = {1, static_cast<UInt32>(n * sizeof(float)), g_ctx.scratchNativeR};
-    OSStatus underStatus = SGAudioPipelinePullUnderlying(static_cast<UInt32>(n), &nativeABL, nullptr);
+    // AudioBufferList only declares one buffer; reserve the second inline for non-interleaved stereo.
+    struct {
+        AudioBufferList list;
+        AudioBuffer second;
+    } nativeStorage{};
+    nativeStorage.list.mNumberBuffers = 2;
+    nativeStorage.list.mBuffers[0] = {1, static_cast<UInt32>(n * sizeof(float)), g_ctx.scratchNativeL};
+    nativeStorage.list.mBuffers[1] = {1, static_cast<UInt32>(n * sizeof(float)), g_ctx.scratchNativeR};
+    OSStatus underStatus = SGAudioPipelinePullUnderlying(static_cast<UInt32>(n), &nativeStorage.list, nullptr);
     if (status) *status = underStatus;
     if (underStatus != noErr) {
         return true;
@@ -389,7 +433,7 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
 
     if (phase == DualDeckPhase::EntryFade || phase == DualDeckPhase::Blending) {
         if (g_ctx.localTrackA.load(std::memory_order_relaxed)) {
-            popRingStereo(g_ctx.deckARing, gen, g_ctx.scratchAL, g_ctx.scratchAR, n);
+            popRingStereo(g_ctx.deckARing, g_ctx.carryA, gen, g_ctx.scratchAL, g_ctx.scratchAR, n);
         } else {
             // Streamed Track A Tail-Capture: 0-latency direct feed from native stream
             std::memcpy(g_ctx.scratchAL, g_ctx.scratchNativeL, n * sizeof(float));
@@ -409,7 +453,7 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
                 g_ctx.phase.store(static_cast<int>(DualDeckPhase::Blending), std::memory_order_release);
             }
         } else {
-            popRingStereo(g_ctx.deckBRing, gen, g_ctx.scratchBL, g_ctx.scratchBR, n);
+            popRingStereo(g_ctx.deckBRing, g_ctx.carryB, gen, g_ctx.scratchBL, g_ctx.scratchBR, n);
             const float p = std::min(1.0f, static_cast<float>(g_ctx.blendElapsedSamples) / static_cast<float>(g_ctx.blendTotalSamples));
             SGAutoMixDeckGains gains{1.0f - p, 1.0f - p, 1.0f - p, p, p, p};
             if (p >= 0.45f && !g_ctx.engine.isBassSwapActive() && !g_ctx.engine.isBassSwapComplete()) {
@@ -426,6 +470,12 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
                     g_ctx.handoverWindowWrite = 0;
                     g_ctx.handoverTemplateWrite = 0;
                     g_ctx.handoverBuffersCaptured.store(false, std::memory_order_release);
+                    double targetSec = (static_cast<double>(g_ctx.inputCueFrameB) +
+                                        static_cast<double>(g_ctx.blendElapsedSamples) * g_ctx.stretchRateB) / g_ctx.sampleRate
+                                       + 0.080 * g_ctx.stretchRateB;
+                    uint64_t targetBits = 0;
+                    memcpy(&targetBits, &targetSec, sizeof targetBits);
+                    g_ctx.handoverTargetBits.store(targetBits, std::memory_order_release);
                     g_ctx.handoverSkipRequested.store(true, std::memory_order_release);
                     g_ctx.phase.store(static_cast<int>(DualDeckPhase::HandoverCoast), std::memory_order_release);
                 } else {
@@ -435,7 +485,7 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
             }
         }
     } else if (phase == DualDeckPhase::HandoverCoast || phase == DualDeckPhase::HandoverFade) {
-        popRingStereo(g_ctx.deckBRing, gen, g_ctx.scratchBL, g_ctx.scratchBR, n);
+        popRingStereo(g_ctx.deckBRing, g_ctx.carryB, gen, g_ctx.scratchBL, g_ctx.scratchBR, n);
         std::memcpy(g_ctx.scratchMixL, g_ctx.scratchBL, n * sizeof(float));
         std::memcpy(g_ctx.scratchMixR, g_ctx.scratchBR, n * sizeof(float));
 
@@ -499,41 +549,75 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
 
 } // namespace
 
-void SGAutoMixDualDeckSetupObservers(void) {
-    if (g_observersInstalled) return;
-    g_observersInstalled = YES;
-    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
-    g_producerQueue = dispatch_queue_create("pw.spoti.automix.dualdeck.producer", attr);
-
-    g_ctx.deckARing = SGAudioRingCreate(kRingPackets, kRingMaxFrames, kRingChannels);
-    g_ctx.deckBRing = SGAudioRingCreate(kRingPackets, kRingMaxFrames, kRingChannels);
-    SGAudioPipelineSetPrePullProcessor(sg_dualDeckPrePull);
-
-    [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification
-                                                    object:nil
-                                                     queue:nil
-                                                usingBlock:^(__unused NSNotification *note) {
-        SGAutoMixDualDeckAbortNow();
-    }];
-    [NSNotificationCenter.defaultCenter addObserverForName:SGSingChangedNotification
-                                                    object:nil
-                                                     queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(__unused NSNotification *note) {
-        if (SGAutoMixSingIsOn()) {
-            SGAutoMixDualDeckAbortNow();
-        }
-    }];
+BOOL SGAutoMixDualDeckCanOpen(NSString *path) {
+    if (!path.length) return NO;
+    ExtAudioFileRef file = nullptr;
+    if (ExtAudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], &file) != noErr || !file) return NO;
+    AudioStreamBasicDescription fileFmt{};
+    UInt32 propSize = sizeof(fileFmt);
+    OSStatus st = ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &propSize, &fileFmt);
+    SInt64 fileFrames = 0;
+    if (st == noErr) {
+        propSize = sizeof(fileFrames);
+        st = ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileLengthFrames, &propSize, &fileFrames);
+    }
+    if (st == noErr && fileFmt.mSampleRate > 0.0 && fileFrames > 0) {
+        AudioStreamBasicDescription clientFmt{};
+        clientFmt.mSampleRate = fileFmt.mSampleRate;
+        clientFmt.mFormatID = kAudioFormatLinearPCM;
+        clientFmt.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+        clientFmt.mBitsPerChannel = 32;
+        clientFmt.mChannelsPerFrame = 2;
+        clientFmt.mFramesPerPacket = 1;
+        clientFmt.mBytesPerFrame = sizeof(float) * 2;
+        clientFmt.mBytesPerPacket = clientFmt.mBytesPerFrame;
+        st = ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(clientFmt), &clientFmt);
+    }
+    ExtAudioFileDispose(file);
+    return st == noErr;
 }
 
-void SGAutoMixDualDeckArm(NSString *fromURI,
-                          NSString *fromPath,
-                          double fromDuration,
-                          double fromPos,
-                          NSString *toURI,
-                          NSString *toPath,
-                          double blendSeconds) {
+uint64_t SGAutoMixDualDeckFailedGeneration(void) {
+    return g_failedGeneration.load(std::memory_order_acquire);
+}
+
+void SGAutoMixDualDeckSetupObservers(void) {
+    if (!g_observersInstalled) {
+        g_observersInstalled = YES;
+        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+        g_producerQueue = dispatch_queue_create("pw.spoti.automix.dualdeck.producer", attr);
+        SGAudioPipelineSetPrePullProcessor(sg_dualDeckPrePull);
+
+        [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification
+                                                        object:nil
+                                                         queue:nil
+                                                    usingBlock:^(__unused NSNotification *note) {
+            SGAutoMixDualDeckAbortNow();
+        }];
+        [NSNotificationCenter.defaultCenter addObserverForName:SGSingChangedNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(__unused NSNotification *note) {
+            if (SGAutoMixSingIsOn()) {
+                SGAutoMixDualDeckAbortNow();
+            }
+        }];
+    }
+    // AutoMix.x calls this from its Logos constructor, which can run before this file's C++ static
+    // constructors zero g_ctx; create the rings here on every call that finds them missing.
+    if (!g_ctx.deckARing) g_ctx.deckARing = SGAudioRingCreate(kRingPackets, kRingMaxFrames, kRingChannels);
+    if (!g_ctx.deckBRing) g_ctx.deckBRing = SGAudioRingCreate(kRingPackets, kRingMaxFrames, kRingChannels);
+}
+
+uint64_t SGAutoMixDualDeckArm(NSString *fromURI,
+                              NSString *fromPath,
+                              double fromDuration,
+                              double fromPos,
+                              NSString *toURI,
+                              NSString *toPath,
+                              double blendSeconds) {
     SGAutoMixDualDeckSetupObservers();
-    if (!toPath.length || fromDuration <= 0.0 || blendSeconds <= 0.0) return;
+    if (!toPath.length || fromDuration <= 0.0 || blendSeconds <= 0.0) return 0;
 
     const NSTimeInterval armUptime = NSProcessInfo.processInfo.systemUptime;
     g_ctx.producerStop.store(true, std::memory_order_release);
@@ -547,9 +631,20 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
 
     dispatch_async(g_producerQueue, ^{
         if (gen != g_ctx.generation.load(std::memory_order_acquire)) return;
+        if (!g_ctx.deckARing || !g_ctx.deckBRing) {
+            SGAutoMixLogLine(@"automix dual-deck: rings unavailable");
+            noteArmFailure(gen);
+            return;
+        }
+        g_ctx.phase.store(static_cast<int>(DualDeckPhase::Idle), std::memory_order_release);
+        while (g_ctx.renderInside.load(std::memory_order_acquire) != 0) usleep(200);
         g_ctx.producerStop.store(false, std::memory_order_release);
         drainRing(g_ctx.deckARing);
         drainRing(g_ctx.deckBRing);
+        g_ctx.carryA = DualDeckContext::RingCarry{};
+        g_ctx.carryB = DualDeckContext::RingCarry{};
+        g_ctx.inputCueFrameB = 0;
+        g_ctx.handoverTargetBits.store(0, std::memory_order_release);
 
         const double sr = queryLiveBusSampleRate();
         g_ctx.sampleRate = sr;
@@ -580,35 +675,83 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
         DecodedTrackSource srcA, srcB;
         const bool hasLocalA = (fPath.length && srcA.open(fPath, sr));
         if (!srcB.open(tPath, sr)) {
+            SGAutoMixLogLine([NSString stringWithFormat:@"automix dual-deck: target open failed %@", tPath]);
             srcA.close();
+            noteArmFailure(gen);
             return;
         }
         g_ctx.localTrackA.store(hasLocalA, std::memory_order_release);
         g_ctx.localTrackB.store(true, std::memory_order_release);
 
-        const int64_t tMixFrame = static_cast<int64_t>(std::llround(std::max(fromPos + 0.5, outroCueA) * sr));
+        const double livePos = fromPos + std::max(0.0, NSProcessInfo.processInfo.systemUptime - armUptime);
+        const double earliestStart = livePos + 0.25;
+        const double availableAfter = fromDuration - earliestStart;
+        const double effectiveBlend = std::min(blendSeconds, availableAfter);
+        if (effectiveBlend < 0.75) {
+            SGAutoMixLogLine([NSString stringWithFormat:@"automix dual-deck: too short effectiveBlend=%.2f livePos=%.2f", effectiveBlend, livePos]);
+            srcA.close();
+            srcB.close();
+            g_ctx.localTrackA.store(false, std::memory_order_release);
+            g_ctx.localTrackB.store(false, std::memory_order_release);
+            noteArmFailure(gen);
+            return;
+        }
+        g_ctx.blendTotalSamples = std::max<size_t>(1, static_cast<size_t>(std::llround(effectiveBlend * sr)));
+        const double latestStart = fromDuration - effectiveBlend;
+        const double outStartSec = std::min(std::max(outroCueA, earliestStart), latestStart);
+        const int64_t tMixFrame = static_cast<int64_t>(std::llround(outStartSec * sr));
         const int64_t inCueFrame = static_cast<int64_t>(std::llround(introCueB * sr));
+        g_ctx.inputCueFrameB = inCueFrame;
 
         if (hasLocalA) {
             g_ctx.engine.stretcherA().prime(readDecodedCallback, &srcA, tMixFrame, 1.0);
         }
         g_ctx.engine.stretcherB().prime(readDecodedCallback, &srcB, inCueFrame, ratio);
 
-        const double outStartSec = static_cast<double>(tMixFrame) / sr;
-        const double outEndSec = outStartSec + blendSeconds;
+        const double outEndSec = outStartSec + effectiveBlend;
         const double inStartSec = static_cast<double>(inCueFrame) / sr;
-        const double inEndSec = inStartSec + blendSeconds;
-        const double livePos = fromPos + std::max(0.0, NSProcessInfo.processInfo.systemUptime - armUptime);
+        const double inEndSec = inStartSec + effectiveBlend;
         const int64_t waitFrames = std::max<int64_t>(0, static_cast<int64_t>(std::llround((outStartSec - livePos) * sr)));
+
+        std::vector<float> lA(kRingMaxFrames), rA(kRingMaxFrames);
+        std::vector<float> lB(kRingMaxFrames), rB(kRingMaxFrames);
+        std::vector<float> interA(kRingMaxFrames * 2), interB(kRingMaxFrames * 2);
+        auto produceA = [&]() {
+            g_ctx.engine.stretcherA().process(readDecodedCallback, &srcA, lA.data(), rA.data(), kRingMaxFrames, g_ctx.stretchRateA);
+            for (uint32_t i = 0; i < kRingMaxFrames; ++i) {
+                interA[i * 2] = lA[i];
+                interA[i * 2 + 1] = rA[i];
+            }
+            SGAudioStamp st{gen, 1, 0, 0, kRingMaxFrames};
+            SGAudioRingWrite(g_ctx.deckARing, st, interA.data());
+        };
+        auto produceB = [&]() {
+            g_ctx.engine.stretcherB().process(readDecodedCallback, &srcB, lB.data(), rB.data(), kRingMaxFrames, g_ctx.stretchRateB);
+            for (uint32_t i = 0; i < kRingMaxFrames; ++i) {
+                interB[i * 2] = lB[i];
+                interB[i * 2 + 1] = rB[i];
+            }
+            SGAudioStamp st{gen, 2, 0, 0, kRingMaxFrames};
+            SGAudioRingWrite(g_ctx.deckBRing, st, interB.data());
+        };
+        int guardA = 0;
+        while (hasLocalA && SGAudioRingCount(g_ctx.deckARing) < kRingPackets - 8 && guardA++ < 200) produceA();
+        int guardB = 0;
+        while (SGAudioRingCount(g_ctx.deckBRing) < kRingPackets - 8 && guardB++ < 200) produceB();
+        if (SGAudioRingCount(g_ctx.deckBRing) == 0) {
+            SGAutoMixLogLine(@"automix dual-deck: ring prefill produced no PCM");
+            srcA.close();
+            srcB.close();
+            noteArmFailure(gen);
+            return;
+        }
+
         g_ctx.outStartSec.store(outStartSec, std::memory_order_release);
         g_ctx.framesUntilMix.store(waitFrames, std::memory_order_release);
         g_ctx.abortState.beginBlend(ep, sr);
         g_ctx.phase.store(static_cast<int>(DualDeckPhase::Armed), std::memory_order_release);
         setWindowMetadata(fURI, tURI, outStartSec, outEndSec, inStartSec, inEndSec);
-
-        std::vector<float> lA(kRingMaxFrames), rA(kRingMaxFrames);
-        std::vector<float> lB(kRingMaxFrames), rB(kRingMaxFrames);
-        std::vector<float> interA(kRingMaxFrames * 2), interB(kRingMaxFrames * 2);
+        SGAutoMixLogLine([NSString stringWithFormat:@"automix dual-deck: armed %@ -> %@ (%.2f-%.2f s, blend %.2f s, localA=%d)", fURI, tURI, outStartSec, outEndSec, effectiveBlend, hasLocalA]);
         int lastNotifiedPhase = g_ctx.phase.load(std::memory_order_acquire);
 
         while (!g_ctx.producerStop.load(std::memory_order_acquire) &&
@@ -621,32 +764,24 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
             bool didWork = false;
 
             if (hasLocalA && SGAudioRingCount(g_ctx.deckARing) < kRingPackets - 8) {
-                g_ctx.engine.stretcherA().process(readDecodedCallback, &srcA, lA.data(), rA.data(), kRingMaxFrames, g_ctx.stretchRateA);
-                for (uint32_t i = 0; i < kRingMaxFrames; ++i) {
-                    interA[i * 2] = lA[i];
-                    interA[i * 2 + 1] = rA[i];
-                }
-                SGAudioStamp st{gen, 1, 0, 0, kRingMaxFrames};
-                SGAudioRingWrite(g_ctx.deckARing, st, interA.data());
+                produceA();
                 didWork = true;
             }
-
             if (SGAudioRingCount(g_ctx.deckBRing) < kRingPackets - 8) {
-                g_ctx.engine.stretcherB().process(readDecodedCallback, &srcB, lB.data(), rB.data(), kRingMaxFrames, g_ctx.stretchRateB);
-                for (uint32_t i = 0; i < kRingMaxFrames; ++i) {
-                    interB[i * 2] = lB[i];
-                    interB[i * 2 + 1] = rB[i];
-                }
-                SGAudioStamp st{gen, 2, 0, 0, kRingMaxFrames};
-                SGAudioRingWrite(g_ctx.deckBRing, st, interB.data());
+                produceB();
                 didWork = true;
             }
 
             if (g_ctx.handoverSkipRequested.load(std::memory_order_acquire) &&
                 !g_ctx.handoverSkipDispatched.exchange(true, std::memory_order_acq_rel)) {
-                const double targetSec = g_ctx.engine.stretcherB().deckBFrame() / sr;
+                uint64_t targetBits = g_ctx.handoverTargetBits.load(std::memory_order_acquire);
+                double targetSec = 0.0;
+                memcpy(&targetSec, &targetBits, sizeof targetSec);
+                if (!isfinite(targetSec) || targetSec <= 0.0)
+                    targetSec = (static_cast<double>(inCueFrame) + static_cast<double>(g_ctx.blendTotalSamples) * ratio) / sr;
+                SGAutoMixLogLine([NSString stringWithFormat:@"automix dual-deck: handover skip %@ -> %@ at %.3f s", fURI, tURI, targetSec]);
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    SGAutoMixPlayerBridgeSkipAndSeek(targetSec, nil);
+                    SGAutoMixPlayerBridgeSkipAndSeek(tURI, targetSec, nil);
                 });
             }
 
@@ -671,10 +806,12 @@ void SGAutoMixDualDeckArm(NSString *fromURI,
 
         srcA.close();
         srcB.close();
+        g_ctx.localTrackA.store(false, std::memory_order_release);
+        g_ctx.localTrackB.store(false, std::memory_order_release);
         clearWindowMetadata();
-        int armedPhase = static_cast<int>(DualDeckPhase::Armed);
-        g_ctx.phase.compare_exchange_strong(armedPhase, static_cast<int>(DualDeckPhase::Idle), std::memory_order_acq_rel);
+        g_ctx.phase.store(static_cast<int>(DualDeckPhase::Idle), std::memory_order_release);
     });
+    return gen;
 }
 
 void SGAutoMixDualDeckSyncPosition(double posSec) {

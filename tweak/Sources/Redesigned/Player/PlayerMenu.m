@@ -381,7 +381,7 @@ static NSArray<UIMenuElement *> *titleRowItems(UIButton *button) {
         NSString *title = saved ? SGL(@"player.menu.add.saved", @"Change Where It's Saved") : SGL(@"player.menu.add.save", @"Save to Your Library");
         [items addObject:titleRowAction(add, title, saved ? @"checkmark.circle.fill" : @"plus.circle", @"save")];
     }
-    if (ban && shownBySpotify(ban, row) && ban.accessibilityLabel.length)
+    if (ban && !SGFlag(SGRKeyPlayerHideBan, NO) && shownBySpotify(ban, row) && ban.accessibilityLabel.length)
         [items addObject:titleRowAction(ban, ban.accessibilityLabel, @"xmark.circle", @"hide")];
     UIControl *chapters = sg_chaptersLive ? sg_chaptersLive() : nil;
     NSString *actionURI = chapters ? [SGURIString(SGPlayerState().track.URI) copy] : nil;

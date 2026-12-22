@@ -126,7 +126,8 @@ extern const NSTimeInterval SGRFieldHoldLimit;
 // Window-height shares where the page field starts fading to black and is fully black. Track-list rows
 // paint the same gradient so they match it; an unset SGRKeyTrackListFade leaves them flat.
 #define SGRKeyTrackListFade @"spotihoe.redesign.trackListFade"
-extern const CGFloat SGRFieldBlackFrom, SGRFieldBlackTo;
+#define SGRFieldBlackFrom 0.55
+#define SGRFieldBlackTo 1
 
 // The color a field asked to paint `color` shows (its -fieldColor then): the redesign paints Spotify's base greys
 // black (SGRAmoled.x), and this is that rule's answer, read off a layer. nil for nil. Main thread.

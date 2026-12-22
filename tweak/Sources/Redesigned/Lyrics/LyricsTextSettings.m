@@ -216,6 +216,15 @@ UIViewController *SGRLyricsTextLookPage(SGRLyricsText text) {
 
 @end
 
+SGModRow *SGRLyricsRhymesRow(void) {
+    SGModRow *row = SGOptionRow(SGL(@"settings.lyrics.rhymes.title", @"Highlight rhymes"),
+                                SGL(@"settings.lyrics.rhymes.subtitle", @"Give rhyming end words of English lines a soft colour each"), SGRKeyLyricsRhymes);
+    row.changed = ^(BOOL on) {
+        [NSNotificationCenter.defaultCenter postNotificationName:SGRLyricsTextDidChangeNotification object:nil];
+    };
+    return row;
+}
+
 SGModRow *SGRLyricsTextSizesRow(void) {
     return SGPageRow(SGL(@"settings.lyricstext.row.title", @"Text sizes"), ^UIViewController *{ return [SGRLyricsTextPage new]; });
 }
