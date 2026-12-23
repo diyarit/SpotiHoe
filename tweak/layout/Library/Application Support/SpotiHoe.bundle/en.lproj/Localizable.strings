@@ -989,6 +989,8 @@
 "settings.automix.artwork.title" = "Artwork moves with the mix";
 "settings.automix.blendlength.format" = "%ld s";
 "settings.automix.blendlength.title" = "Blend length";
+"settings.automix.curveeffects.subtitle" = "Filter sweeps, bass swaps and reverb from Apple's mix";
+"settings.automix.curveeffects.title" = "Apple curve effects";
 "settings.automix.dualdeck.subtitle" = "Beat-matched isolator and bass swap for Lossless tracks";
 "settings.automix.dualdeck.title" = "On-device dual-deck mix";
 "settings.automix.echoout.subtitle" = "Echo tail into the next song when tempos clash";

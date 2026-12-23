@@ -49,23 +49,41 @@ static NSArray *buildGreedyAndTwoOptOrder(SGAutoMixTrackFeatures *anchor, NSArra
     }
 
     if (n >= 4) {
-        for (int pass = 0; pass < 2; pass++) {
+        // 2-opt segment reversals + adjacent swaps to eliminate tempo/key jumps across the window.
+        for (int pass = 0; pass < 3; pass++) {
             BOOL improved = NO;
-            for (NSUInteger i = 0; i + 2 < n; i++) {
-                SGAutoMixTrackFeatures *aPrev = (i == 0) ? anchor : featMap[SGURIString(safeGet(ordered[i - 1], @"URI")) ?: @""];
-                SGAutoMixTrackFeatures *a = featMap[SGURIString(safeGet(ordered[i], @"URI")) ?: @""];
-                SGAutoMixTrackFeatures *b = featMap[SGURIString(safeGet(ordered[i + 1], @"URI")) ?: @""];
-                SGAutoMixTrackFeatures *bNext = featMap[SGURIString(safeGet(ordered[i + 2], @"URI")) ?: @""];
+            for (NSUInteger i = 0; i + 1 < n; i++) {
+                for (NSUInteger j = i + 1; j < n; j++) {
+                    SGAutoMixTrackFeatures *beforeI = (i == 0) ? anchor : featMap[SGURIString(safeGet(ordered[i - 1], @"URI")) ?: @""];
+                    SGAutoMixTrackFeatures *atI = featMap[SGURIString(safeGet(ordered[i], @"URI")) ?: @""];
+                    SGAutoMixTrackFeatures *atJ = featMap[SGURIString(safeGet(ordered[j], @"URI")) ?: @""];
+                    SGAutoMixTrackFeatures *afterJ = (j + 1 < n) ? featMap[SGURIString(safeGet(ordered[j + 1], @"URI")) ?: @""] : nil;
 
-                double before = SGAutoMixPairCompatibilityScore(aPrev, a, NULL)
-                              + SGAutoMixPairCompatibilityScore(a, b, NULL)
-                              + SGAutoMixPairCompatibilityScore(b, bNext, NULL);
-                double after = SGAutoMixPairCompatibilityScore(aPrev, b, NULL)
-                             + SGAutoMixPairCompatibilityScore(b, a, NULL)
-                             + SGAutoMixPairCompatibilityScore(a, bNext, NULL);
-                if (after > before + 0.04) {
-                    [ordered exchangeObjectAtIndex:i withObjectAtIndex:i + 1];
-                    improved = YES;
+                    double before = SGAutoMixPairCompatibilityScore(beforeI, atI, NULL)
+                                  + (afterJ ? SGAutoMixPairCompatibilityScore(atJ, afterJ, NULL) : 0.0);
+                    double after = SGAutoMixPairCompatibilityScore(beforeI, atJ, NULL)
+                                 + (afterJ ? SGAutoMixPairCompatibilityScore(atI, afterJ, NULL) : 0.0);
+                    // Account for asymmetric fade-out/fade-in edges inside reversed span (i..j).
+                    if (j > i + 1) {
+                        for (NSUInteger k = i; k < j; k++) {
+                            SGAutoMixTrackFeatures *u = featMap[SGURIString(safeGet(ordered[k], @"URI")) ?: @""];
+                            SGAutoMixTrackFeatures *v = featMap[SGURIString(safeGet(ordered[k + 1], @"URI")) ?: @""];
+                            before += SGAutoMixPairCompatibilityScore(u, v, NULL);
+                            after += SGAutoMixPairCompatibilityScore(v, u, NULL);
+                        }
+                    } else {
+                        before += SGAutoMixPairCompatibilityScore(atI, atJ, NULL);
+                        after += SGAutoMixPairCompatibilityScore(atJ, atI, NULL);
+                    }
+                    if (after > before + 0.025) {
+                        NSUInteger lo = i, hi = j;
+                        while (lo < hi) {
+                            [ordered exchangeObjectAtIndex:lo withObjectAtIndex:hi];
+                            lo++;
+                            hi--;
+                        }
+                        improved = YES;
+                    }
                 }
             }
             if (!improved) break;
@@ -177,8 +195,13 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
 
         res.baselineMixableRatio = baseMix;
         res.hasAcousticSignals = hasSig;
-        res.sourceBreakdown = [NSString stringWithFormat:@"%lu ReccoBeats · %lu Deezer · %lu cached",
-                               (unsigned long)reccoCount, (unsigned long)deezerCount, (unsigned long)cacheCount];
+        NSUInteger appleCount = 0;
+        for (NSString *uri in featMap) {
+            if ([featMap[uri].source isEqualToString:@"apple"]) appleCount++;
+        }
+        NSUInteger pureRecco = reccoCount >= appleCount ? (reccoCount - appleCount) : reccoCount;
+        res.sourceBreakdown = [NSString stringWithFormat:@"%lu Apple · %lu ReccoBeats · %lu Deezer · %lu cached",
+                               (unsigned long)appleCount, (unsigned long)pureRecco, (unsigned long)deezerCount, (unsigned long)cacheCount];
 
         if (!hasSig) {
             res.status = SGAutoMixPreflightReady;
@@ -202,16 +225,6 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
         res.optimizedMixableRatio = optMix;
         res.averagePairScore = optAvg;
 
-        if (optMix < kMinPlaylistMixableRatio) {
-            res.status = SGAutoMixPreflightLowMixability;
-            res.reorderedTracks = futureTracks;
-            res.orderChanged = NO;
-            res.summary = [NSString stringWithFormat:@"Low BPM/key compatibility (%.0f%%)", optMix * 100.0];
-            res.shortSummary = [NSString stringWithFormat:@"Low mixability (%.0f%%)", optMix * 100.0];
-            completion(res);
-            return;
-        }
-
         BOOL changed = NO;
         for (NSUInteger i = 0; i < contextWindow.count; i++) {
             NSString *u1 = SGURIString(safeGet(contextWindow[i], @"URI"));
@@ -220,6 +233,23 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
                 changed = YES;
                 break;
             }
+        }
+
+        SGAutoMixTrackFeatures *firstBaseFeat = featMap[SGURIString(safeGet(contextWindow.firstObject, @"URI")) ?: @""];
+        SGAutoMixTrackFeatures *firstOptFeat = featMap[SGURIString(safeGet(optimizedWindow.firstObject, @"URI")) ?: @""];
+        double firstBaseScore = SGAutoMixPairCompatibilityScore(anchorFeat, firstBaseFeat, NULL);
+        double firstOptScore = SGAutoMixPairCompatibilityScore(anchorFeat, firstOptFeat, NULL);
+        BOOL improvedOrder = changed && (optMix > baseMix + 0.04 || optAvg > baseAvg + 0.03 ||
+                                         (firstOptScore >= kMixableThreshold && firstOptScore > firstBaseScore + 0.12));
+
+        if (optMix < kMinPlaylistMixableRatio && !improvedOrder) {
+            res.status = SGAutoMixPreflightLowMixability;
+            res.reorderedTracks = futureTracks;
+            res.orderChanged = NO;
+            res.summary = [NSString stringWithFormat:@"Low BPM/key compatibility (%.0f%%)", optMix * 100.0];
+            res.shortSummary = [NSString stringWithFormat:@"Low mixability (%.0f%%)", optMix * 100.0];
+            completion(res);
+            return;
         }
 
         NSMutableArray *finalQueue = [NSMutableArray arrayWithCapacity:futureTracks.count];

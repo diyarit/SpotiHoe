@@ -30,8 +30,51 @@ NSString *SGURIString(id value) {
 @end
 SPTPlayerState *SGPlayerState(void) { return nil; }
 
+@interface SPTCommandOptions : NSObject
+@property (nonatomic) BOOL overrideRestrictions;
+@end
+@implementation SPTCommandOptions
+@end
+
+@interface FakeQueue : NSObject <NSCopying>
+@property (nonatomic, strong) FakeTrack *track;
+@property (nonatomic, copy) NSArray *nextTracks;
+@property (nonatomic, copy) NSString *revision;
+@end
+@implementation FakeQueue
+- (id)copyWithZone:(NSZone *)zone {
+    FakeQueue *q = [FakeQueue new];
+    q.track = self.track;
+    q.nextTracks = self.nextTracks;
+    q.revision = self.revision;
+    return q;
+}
+@end
+
+@interface FakeTask : NSObject
+@property (nonatomic) BOOL shouldFail;
+@end
+@implementation FakeTask
+- (id)addCallback:(void (^)(id))cb on:(dispatch_queue_t)queue {
+    if (!self.shouldFail && cb) dispatch_async(queue, ^{ cb(@YES); });
+    return self;
+}
+- (id)addErrorCallback:(void (^)(NSError *))cb on:(dispatch_queue_t)queue {
+    if (self.shouldFail && cb) {
+        dispatch_async(queue, ^{
+            cb([NSError errorWithDomain:@"test" code:1 userInfo:@{NSLocalizedDescriptionKey: @"rejected"}]);
+        });
+    }
+    return self;
+}
+@end
+
 @interface FakePlayer : NSObject
 @property (nonatomic, strong) FakeState *state;
+@property (nonatomic, strong) FakeQueue *queue;
+@property (nonatomic, strong) FakeQueue *lastAppliedQueue;
+@property (nonatomic, strong) SPTCommandOptions *lastOptions;
+@property (nonatomic) BOOL returnTaskForSetQueue;
 @property (nonatomic, copy) NSString *nextURI;
 @property (nonatomic) NSTimeInterval loadingSeconds;
 @property (nonatomic) NSTimeInterval acceptSeekAfter;
@@ -39,6 +82,18 @@ SPTPlayerState *SGPlayerState(void) { return nil; }
 @property (nonatomic) double seekTarget;
 @end
 @implementation FakePlayer
+- (void)fetchQueue:(void (^)(id))callback on:(dispatch_queue_t)queue {
+    FakeQueue *snapshot = self.queue;
+    dispatch_async(queue ?: dispatch_get_main_queue(), ^{
+        if (callback) callback(snapshot);
+    });
+}
+- (id)setQueue:(id)queue options:(id)options {
+    self.lastAppliedQueue = queue;
+    self.lastOptions = options;
+    if (self.returnTaskForSetQueue) return [FakeTask new];
+    return nil;
+}
 - (id)skipToNextTrackWithOptions:(id)options {
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     self.state.track.URI = self.nextURI;
@@ -112,6 +167,48 @@ int main(void) {
                 0.35, 0.8, @"spotify:track:b", @"spotify:track:b", 6.35, YES, YES);
         runCase(player, @"a different current track is never seeked",
                 0.1, 0.0, @"spotify:track:other", @"spotify:track:b", 6.35, NO, NO);
+
+        // Spotify 9.2.6 fetchQueue:on: + setQueue:options: (with SPTCommandOptions.overrideRestrictions = YES).
+        FakeTrack *t1 = [FakeTrack new]; t1.URI = @"spotify:track:1";
+        FakeTrack *t2 = [FakeTrack new]; t2.URI = @"spotify:track:2";
+        FakeTrack *t3 = [FakeTrack new]; t3.URI = @"spotify:track:3";
+        FakeQueue *q = [FakeQueue new];
+        q.track = t1;
+        q.nextTracks = @[t2, t3];
+        q.revision = nil; // Spotify 9.2.6 queue copies preserve revision internally even if nil string
+        player.queue = q;
+        player.returnTaskForSetQueue = YES;
+        __block id fetchedQueue = nil;
+        __block NSArray *fetchedFuture = nil;
+        SGAutoMixPlayerBridgeFetchQueue(^(id cur, NSArray *future, id qObj, NSString *rev) {
+            fetchedFuture = future;
+            fetchedQueue = qObj;
+        });
+        pump(0.2);
+        check(fetchedQueue == q && fetchedFuture.count == 2,
+              @"fetchQueue:on: retrieves live queue snapshot on Spotify 9.2.6");
+
+        __block BOOL applied = NO;
+        SGAutoMixPlayerBridgeApplyQueue(@[t3, t2], fetchedQueue, nil, ^(BOOL ok, NSString *reason) {
+            applied = ok;
+        });
+        pump(0.2);
+        check(applied && player.lastAppliedQueue != nil && player.lastAppliedQueue != q &&
+              [player.lastAppliedQueue.nextTracks isEqualToArray:@[t3, t2]] &&
+              player.lastOptions.overrideRestrictions == YES,
+              @"applyQueue copies queue, sets SPTCommandOptions.overrideRestrictions=YES, and confirms SPTask");
+
+        // Also handles nil return from setQueue:options: cleanly without false failure.
+        player.returnTaskForSetQueue = NO;
+        player.lastAppliedQueue = nil;
+        applied = NO;
+        SGAutoMixPlayerBridgeApplyQueue(@[t2, t3], fetchedQueue, nil, ^(BOOL ok, NSString *reason) {
+            applied = ok;
+        });
+        pump(0.1);
+        check(applied && [player.lastAppliedQueue.nextTracks isEqualToArray:@[t2, t3]],
+              @"applyQueue succeeds cleanly when setQueue:options: returns nil without throwing");
+
         printf("AutoMix bridge checks: %d of %d right -- %s\n", checked - failed, checked, failed ? "FAIL" : "PASS");
         fflush(stdout);
         return failed ? 1 : 0;

@@ -122,13 +122,19 @@ NSString *SGAutoMixPairDiagnostics(id currentTrack, id nextTrack) { return nil; 
 static BOOL g_applePlannerAvailable;
 static BOOL g_appleCoreHooksInstalled;
 static BOOL g_appleCoreActive;
+static BOOL g_appleCoreCurveEffects = YES;
+static NSInteger g_applePlanPairCalls;
+static NSString *g_appleLastPlanToURI;
 static NSMutableDictionary<NSString *, SGAppleAutoMixPlanData *> *g_applePlans;
 static NSMutableSet<NSString *> *g_appleInjectedPairs;
 
 BOOL SGAppleAutoMixPlannerAvailable(void) { return g_applePlannerAvailable; }
 BOOL SGAppleAutoMixCoreHooksInstalled(void) { return g_appleCoreHooksInstalled; }
 void SGAppleAutoMixInstallCoreHooks(void) {}
+void SGAppleAutoMixRegisterMetadataBridge(void) {}
 void SGAppleAutoMixCoreSetActive(BOOL active) { g_appleCoreActive = active; }
+void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled) { g_appleCoreCurveEffects = enabled; }
+BOOL SGAppleAutoMixCoreCurveEffectsEnabled(void) { return g_appleCoreCurveEffects; }
 BOOL SGAppleAutoMixCoreHasInjectedPair(NSString *fromURI, NSString *toURI) {
     if (!fromURI.length || !toURI.length) return NO;
     return [g_appleInjectedPairs containsObject:[NSString stringWithFormat:@"%@|%@", fromURI, toURI]];
@@ -145,6 +151,8 @@ BOOL SGAppleAutoMixHasAnyCachedPlan(void) { return g_applePlans.count > 0; }
 void SGAppleAutoMixClearPlans(void) { [g_applePlans removeAllObjects]; }
 void SGAppleAutoMixPlanPair(NSDictionary *fromInfo, NSDictionary *toInfo,
                             void (^completion)(SGAppleAutoMixPlanData *plan, NSString *reason)) {
+    g_applePlanPairCalls++;
+    g_appleLastPlanToURI = [toInfo[@"uri"] copy];
     if (completion) completion(nil, @"fixture");
 }
 void SGAppleAutoMixPreplanPair(NSDictionary *fromInfo, NSDictionary *toInfo,
@@ -257,6 +265,8 @@ BOOL SGAutoMixDualDeckCurrentWindow(NSString **outFrom, NSString **outTo, double
 }
 
 static NSInteger g_shuffleFetchCalls, g_shuffleComputeCalls;
+static BOOL g_applyQueueSucceeds;
+static NSArray *g_shuffleReorderedTracks;
 void SGAutoMixPlayerBridgeRegisterPlayer(id player) {}
 id SGAutoMixPlayerBridgeActivePlayer(void) { return nil; }
 void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id, NSArray *, id, NSString *)) {
@@ -264,7 +274,7 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id, NSArray *, id, NSStr
     if (completion) completion(g_state.track, g_state.future, nil, nil);
 }
 void SGAutoMixPlayerBridgeApplyQueue(NSArray *reordered, id queueObject, NSString *revision, void (^completion)(BOOL, NSString *)) {
-    if (completion) completion(NO, @"fixture");
+    if (completion) completion(g_applyQueueSucceeds, g_applyQueueSucceeds ? @"Active queue reordered" : @"fixture");
 }
 void SGAutoMixLogLine(NSString *line) {}
 void SGAutoMixPlayerBridgeSkipAndSeek(NSString *expectedTrackURI, double targetSeconds, void (^completion)(BOOL)) {
@@ -279,7 +289,7 @@ void SGAutoMixEngineComputeOrder(id currentTrack, NSArray *futureTracks, BOOL pr
     g_shuffleComputeCalls++;
     SGAutoMixEngineResult *result = [SGAutoMixEngineResult new];
     result.status = g_shuffleStatus;
-    result.reorderedTracks = futureTracks;
+    result.reorderedTracks = g_shuffleReorderedTracks ?: futureTracks;
     result.orderChanged = g_shuffleOrderChanged;
     result.hasAcousticSignals = g_shuffleHasSignals;
     result.shortSummary = @"test";
@@ -324,9 +334,9 @@ static SPTPlayerState *state(NSString *current, NSString *next, NSString *contex
 
 static void resetScenario(void) {
     for (NSString *key in @[SGKeyAutoMix, SGKeyAutoMixStyle, SGKeyAutoMixLength, SGKeyAutoMixSmartShuffle,
-                            SGKeyAutoMixPreserveQueue, SGKeyAutoMixEchoOut, SGKeyAutoMixDualDeck, SGKeyAutoMixSaved,
-                            SGKeyAutoMixPlaylists, SGKeyAutoMixLikedSongs, SGKeyAutoMixAlbums, SGKeyAutoMixRadio,
-                            SGKeyAutoMixQueue, SGKeyAutoMixAutoplay])
+                            SGKeyAutoMixPreserveQueue, SGKeyAutoMixEchoOut, SGKeyAutoMixDualDeck, SGKeyAutoMixCurveEffects,
+                            SGKeyAutoMixSaved, SGKeyAutoMixPlaylists, SGKeyAutoMixLikedSongs, SGKeyAutoMixAlbums,
+                            SGKeyAutoMixRadio, SGKeyAutoMixQueue, SGKeyAutoMixAutoplay])
         [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
     [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMixSmartShuffle];
     [NSUserDefaults.standardUserDefaults setInteger:SGAutoMixBeatMatched forKey:SGKeyAutoMixStyle];
@@ -353,12 +363,17 @@ static void resetScenario(void) {
     g_shuffleStatus = SGAutoMixPreflightReady;
     g_shuffleOrderChanged = g_shuffleHasSignals = NO;
     g_shuffleFetchCalls = g_shuffleComputeCalls = 0;
+    g_applyQueueSucceeds = NO;
+    g_shuffleReorderedTracks = nil;
     g_losslessFiles = [NSMutableDictionary dictionary];
     g_applePlans = [NSMutableDictionary dictionary];
     g_appleInjectedPairs = [NSMutableSet set];
     g_applePlannerAvailable = NO;
     g_appleCoreHooksInstalled = NO;
     g_appleCoreActive = NO;
+    g_appleCoreCurveEffects = YES;
+    g_applePlanPairCalls = 0;
+    g_appleLastPlanToURI = nil;
     g_clash = NO;
     g_adaptiveSeconds = 0;
     g_state = nil;
@@ -772,6 +787,51 @@ int main(void) {
         SGAutoMixPlayerStateChanged(g_state);
         check(g_appleCoreActive == NO && g_dualArmCalls == 1 && g_dualActive,
               @"when Spotify core hooks are not installed, runtime degrades to Dual-Deck/Crossfade without stalling");
+
+        // 12. Smart Shuffle album order preservation + immediate Apple re-plan after reorder + curveEffects toggle.
+        resetScenario();
+        g_applePlannerAvailable = YES;
+        g_appleCoreHooksInstalled = YES;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMixSmartShuffle];
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMix];
+        SGAutoMixApply(YES);
+        SPTPlayerState *albumSeq = state(@"spotify:track:alb1", @"spotify:track:alb2", @"spotify:album:seq1", 200, 10, 1);
+        albumSeq.options.shufflingContext = NO;
+        g_state = albumSeq;
+        SGAutoMixPlayerStateChanged(g_state);
+        check(g_shuffleFetchCalls == 0,
+              @"unshuffled album playback keeps sequential album order instead of auto-shuffling");
+        SPTPlayerState *albumShuf = state(@"spotify:track:alb1", @"spotify:track:alb2", @"spotify:album:seq1", 200, 10, 2);
+        albumShuf.options.shufflingContext = YES;
+        g_state = albumShuf;
+        SGAutoMixPlayerStateChanged(g_state);
+        check(g_shuffleFetchCalls == 1,
+              @"shuffled album playback triggers Smart Queue Shuffle");
+
+        resetScenario();
+        g_applePlannerAvailable = YES;
+        g_appleCoreHooksInstalled = YES;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMixSmartShuffle];
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMix];
+        SGAutoMixApply(YES);
+        SPTPlayerTrack *reordFirst = track(@"spotify:track:bestMatch", @"Best Match");
+        SPTPlayerTrack *reordSecond = track(@"spotify:track:origNext", @"Orig Next");
+        g_shuffleHasSignals = YES;
+        g_shuffleOrderChanged = YES;
+        g_applyQueueSucceeds = YES;
+        g_shuffleReorderedTracks = @[reordFirst, reordSecond];
+        g_state = state(@"spotify:track:cur1", @"spotify:track:origNext", @"spotify:playlist:reorderTest", 200, 10, 1);
+        SGAutoMixPlayerStateChanged(g_state);
+        check([g_appleLastPlanToURI isEqualToString:@"spotify:track:bestMatch"],
+              [NSString stringWithFormat:@"successful Smart Queue Shuffle immediately triggers Apple plan for newly ordered next track (got=%@)",
+               g_appleLastPlanToURI]);
+
+        [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMixCurveEffects];
+        SGAutoMixSettingsChanged();
+        check(g_appleCoreCurveEffects == NO, @"disabling Apple curve effects propagates to core AutomixAuto hook");
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:SGKeyAutoMixCurveEffects];
+        SGAutoMixSettingsChanged();
+        check(g_appleCoreCurveEffects == YES, @"enabling Apple curve effects propagates to core AutomixAuto hook");
 
         // Leave pending timers harmless for the rest of the process.
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMix];

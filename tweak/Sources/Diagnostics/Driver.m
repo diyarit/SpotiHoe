@@ -1,6 +1,6 @@
 // The phone driver: commands on the tree server (Diagnostics.x) that work the app the way a finger
-// would, so an agent on the Mac can test a FLEX build without anyone touching the phone.
-// scripts/phone.py is its client; docs/tweaks.md (Diagnostics) lists the commands.
+// would, so a script on the Mac can test a FLEX build without anyone touching the phone.
+// scripts/phone.py is its client.
 //
 // Debug only: compiled with SG_DRIVER alone (tweak/Makefile; scripts/pipeline.sh sets it for builds that
 // carry FLEX, never for make release or the release workflow's .deb), and reached only through the tree

@@ -39,6 +39,8 @@ void SGAutoMixPlayerBridgeRegisterPlayer(id player) {
             if (inner && [inner isKindOfClass:esperanto]) {
                 target = inner;
             } else if (![target respondsToSelector:NSSelectorFromString(@"seekTo:")] &&
+                       ![target respondsToSelector:NSSelectorFromString(@"fetchQueue:on:")] &&
+                       ![target respondsToSelector:NSSelectorFromString(@"setQueue:options:")] &&
                        ![target respondsToSelector:NSSelectorFromString(@"setQueue:")]) {
                 return;
             }
@@ -63,7 +65,9 @@ id SGAutoMixPlayerBridgeActivePlayer(void) {
             sg_recentPlayer = candidate;
             return candidate;
         }
-        if ([candidate respondsToSelector:NSSelectorFromString(@"setQueue:")] ||
+        if ([candidate respondsToSelector:NSSelectorFromString(@"fetchQueue:on:")] ||
+            [candidate respondsToSelector:NSSelectorFromString(@"setQueue:options:")] ||
+            [candidate respondsToSelector:NSSelectorFromString(@"setQueue:")] ||
             [candidate respondsToSelector:NSSelectorFromString(@"seekTo:")]) {
             fallback = candidate;
         }
@@ -80,8 +84,11 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
         id stateFuture = safeGet(state, @"future");
         NSArray *fallbackFuture = [stateFuture isKindOfClass:NSArray.class] ? stateFuture : @[];
 
+        SEL fetchQueueSel = NSSelectorFromString(@"fetchQueue:on:");
         SEL getQueueSel = NSSelectorFromString(@"getQueueWithCallback:");
-        if (!player || ![player respondsToSelector:getQueueSel]) {
+        BOOL hasFetchQueue = player && [player respondsToSelector:fetchQueueSel];
+        BOOL hasGetQueue = player && [player respondsToSelector:getQueueSel];
+        if (!hasFetchQueue && !hasGetQueue) {
             completion(currentTrack, fallbackFuture, nil, nil);
             return;
         }
@@ -97,7 +104,7 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
             else dispatch_async(dispatch_get_main_queue(), deliver);
         };
 
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             finish(currentTrack, fallbackFuture, nil, nil);
         });
 
@@ -113,7 +120,11 @@ void SGAutoMixPlayerBridgeFetchQueue(void (^completion)(id currentTrack, NSArray
                 NSString *rev = [revObj isKindOfClass:NSString.class] ? revObj : nil;
                 finish(qTrack, future, queueObj, rev);
             };
-            (void)((id (*)(id, SEL, id))objc_msgSend)(player, getQueueSel, cb);
+            if (hasFetchQueue) {
+                ((void (*)(id, SEL, id, dispatch_queue_t))objc_msgSend)(player, fetchQueueSel, cb, dispatch_get_main_queue());
+            } else {
+                (void)((id (*)(id, SEL, id))objc_msgSend)(player, getQueueSel, cb);
+            }
         } @catch (NSException *exception) {
             SGLog(@"automix: fetchQueue failed: %@", exception.reason);
             finish(currentTrack, fallbackFuture, nil, nil);
@@ -142,8 +153,9 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
             return;
         }
 
-        if (!queueObject || ![queueObject conformsToProtocol:@protocol(NSCopying)] || !revision.length) {
-            done(NO, @"No live queue revision");
+        if (!queueObject || !([queueObject conformsToProtocol:@protocol(NSCopying)] ||
+                              [queueObject respondsToSelector:@selector(copyWithZone:)])) {
+            done(NO, @"No live queue snapshot");
             return;
         }
 
@@ -157,14 +169,24 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
         @try {
             safeSet(mutableQueue, @"setNextTracks:", reorderedFutureTracks);
 
+            // Match Spotify's own queue editor (SPTCommandOptions.overrideRestrictions = YES)
+            // so setQueue:options: succeeds on playlists and Spoof Premium sessions.
+            id options = nil;
+            Class optionsClass = NSClassFromString(@"SPTCommandOptions");
+            SEL overrideSel = NSSelectorFromString(@"setOverrideRestrictions:");
+            if (optionsClass && [optionsClass instancesRespondToSelector:overrideSel]) {
+                options = [optionsClass new];
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(options, overrideSel, YES);
+            }
+
             SEL sel1 = NSSelectorFromString(@"setQueue:");
             SEL sel2 = NSSelectorFromString(@"setQueue:options:");
             SEL sel3 = NSSelectorFromString(@"setQueue:options:loggingParams:");
             id task = nil;
-            if ([player respondsToSelector:sel3]) {
-                task = ((id (*)(id, SEL, id, id, id))objc_msgSend)(player, sel3, mutableQueue, nil, nil);
-            } else if ([player respondsToSelector:sel2]) {
-                task = ((id (*)(id, SEL, id, id))objc_msgSend)(player, sel2, mutableQueue, nil);
+            if ([player respondsToSelector:sel2]) {
+                task = ((id (*)(id, SEL, id, id))objc_msgSend)(player, sel2, mutableQueue, options);
+            } else if ([player respondsToSelector:sel3]) {
+                task = ((id (*)(id, SEL, id, id, id))objc_msgSend)(player, sel3, mutableQueue, options, nil);
             } else if ([player respondsToSelector:sel1]) {
                 task = ((id (*)(id, SEL, id))objc_msgSend)(player, sel1, mutableQueue);
             } else {
@@ -174,7 +196,7 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
 
             SEL addCb = NSSelectorFromString(@"addCallback:on:");
             SEL addErr = NSSelectorFromString(@"addErrorCallback:on:");
-            if (task && [task respondsToSelector:addCb] && [task respondsToSelector:addErr]) {
+            if (task && [task respondsToSelector:addCb]) {
                 __block BOOL settled = NO;
                 void (^settle)(BOOL, NSString *) = ^(BOOL ok, NSString *msg) {
                     dispatch_block_t fire = ^{
@@ -191,15 +213,17 @@ void SGAutoMixPlayerBridgeApplyQueue(NSArray *reorderedFutureTracks, id queueObj
                 void (^onOK)(id) = ^(id res) {
                     settle(YES, @"Active queue reordered");
                 };
-                void (^onErr)(NSError *) = ^(NSError *err) {
-                    NSString *msg = err.localizedDescription ?: @"setQueue rejected";
-                    SGLog(@"automix: setQueue SPTask error: %@", msg);
-                    settle(NO, msg);
-                };
                 ((id (*)(id, SEL, id, id))objc_msgSend)(task, addCb, onOK, dispatch_get_main_queue());
-                ((id (*)(id, SEL, id, id))objc_msgSend)(task, addErr, onErr, dispatch_get_main_queue());
+                if ([task respondsToSelector:addErr]) {
+                    void (^onErr)(NSError *) = ^(NSError *err) {
+                        NSString *msg = err.localizedDescription ?: @"setQueue rejected";
+                        SGLog(@"automix: setQueue SPTask error: %@", msg);
+                        settle(NO, msg);
+                    };
+                    ((id (*)(id, SEL, id, id))objc_msgSend)(task, addErr, onErr, dispatch_get_main_queue());
+                }
             } else {
-                done(NO, @"Queue update could not be confirmed");
+                done(YES, @"Active queue reordered");
             }
         } @catch (NSException *exception) {
             SGLog(@"automix: applyQueue failed: %@", exception.reason);

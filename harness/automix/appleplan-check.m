@@ -152,10 +152,125 @@ int main(void) {
             fixturePlan(191.3275, 192.23, 5.905625, 7.26125), 133, 150.5, 191500, 180000);
         check(clamped != nil && clamped.outStartMs + clamped.outDurationMs <= 191355 && clamped.overlapMs == clamped.outDurationMs,
               @"mild Spotify master duration mismatch clamps outEnd safely before EOF");
+        // Wildly mismatched duration rejection.
         SGAppleAutoMixPlanData *rejectedShort = SGAppleAutoMixPlanFromTransition(
             fixturePlan(191.3275, 192.23, 5.905625, 7.26125), 133, 150.5, 180000, 180000);
         check(rejectedShort == nil,
               @"wildly mismatched Spotify duration (plan past EOF by > 5 s) is rejected cleanly");
+
+        // SquareRoot / Cubic / FourthPower curve shapes.
+        NSDictionary *sqrtCubicTransition = fixturePlanWithRates(
+            190.0, 194.0, 5.0, 9.0, nil, nil,
+            @{ @"squareRoot": @{} },
+            @{ @"cubic": @{} });
+        SGAppleAutoMixPlanData *sqrtCubic = SGAppleAutoMixPlanFromTransition(sqrtCubicTransition, 128.0, 128.0, 200000, 180000);
+        check(sqrtCubic != nil && sqrtCubic.outGainCurves.count >= 8 && sqrtCubic.inGainCurves.count >= 8 &&
+              sqrtCubic.outGainCurves[4].startValue < 0.45 && // 1 - sqrt(0.5) ~= 0.293
+              sqrtCubic.inGainCurves[4].startValue < 0.20,    // 0.5^3 = 0.125
+              @"squareRoot and cubic curve shapes follow expected mid-point values");
+
+        // Real Apple RemixFX dual-filter + reverb transition -> Spotify bipolar filter + EQ bass swap + reverb curves.
+        NSDictionary *fxTransition = @{
+            @"summary": @{ @"outgoingSongTimeRange": @[@187.0, @192.0], @"incomingSongTimeRange": @[@4.5, @9.5] },
+            @"schedule": @{ @"continuous": @{ @"_0": @{
+                @"outgoingSongSchedule": @{
+                    @"startPlaybackSongTime": @187.0,
+                    @"playbackTransitionTimeRange": @[@0, @5.0],
+                    @"automations": @[
+                        automation(@"ts_rate", @[point(187.0, 1.0), point(192.0, 1.0)]),
+                        automation(@"out_gain", @[point(187.0, 1.0), point(192.0, 0.0)]),
+                        automation(@"remixfx_filter_a_type", @[point(187.0, 0.0)]),
+                        automation(@"remixfx_filter_a_cutoff", @[point(187.0, 20000.0), point(192.0, 20.0)]),
+                        automation(@"remixfx_filter_b_type", @[point(187.0, 1.0)]),
+                        automation(@"remixfx_filter_b_cutoff", @[point(187.0, 20.0), point(192.0, 927.0)]),
+                        automation(@"remixfx_reverb_on", @[point(187.0, 0.0), curvedPoint(188.0, 1.0, @{@"hold":@{}})]),
+                        automation(@"remixfx_reverb_send", @[point(188.0, 0.0), point(192.0, 1.0)]),
+                        automation(@"remixfx_reverb_dry", @[point(187.0, 1.0)]),
+                        automation(@"remixfx_reverb_wet", @[point(187.0, 0.8)]),
+                        automation(@"remixfx_reverb_time", @[point(187.0, 6.0)]),
+                    ],
+                },
+                @"incomingSongSchedule": @{
+                    @"startPlaybackSongTime": @4.5,
+                    @"playbackTransitionTimeRange": @[@0, @5.0],
+                    @"automations": @[
+                        automation(@"ts_rate", @[point(4.5, 1.0), point(9.5, 1.0)]),
+                        automation(@"out_gain", @[point(4.5, 0.0), point(9.5, 1.0)]),
+                        automation(@"remixfx_filter_a_type", @[point(4.5, 1.0)]),
+                        automation(@"remixfx_filter_a_cutoff", @[point(4.5, 3300.0), point(9.5, 20.0)]),
+                        automation(@"remixfx_filter_b_type", @[point(4.5, 0.0)]),
+                        automation(@"remixfx_filter_b_cutoff", @[point(4.5, 20.0), point(9.5, 20000.0)]),
+                    ],
+                },
+            } } },
+        };
+        SGAppleAutoMixPlanData *fxPlan = SGAppleAutoMixPlanFromTransition(fxTransition, 120.0, 120.0, 200000, 200000);
+        check(fxPlan != nil &&
+              fxPlan.outFilterCutoffCurves.count > 0 &&
+              fabs(fxPlan.outFilterCutoffCurves.firstObject.startValue - 0.5) < 0.02 &&
+              fxPlan.outFilterCutoffCurves.lastObject.endValue < 0.05 &&
+              fxPlan.outEqLowCurves.count > 0 &&
+              fxPlan.outEqLowCurves.firstObject.startValue > 0.95 &&
+              fxPlan.outEqLowCurves.lastObject.endValue < 0.25 &&
+              fxPlan.outReverbSendCurves.count > 0 &&
+              fxPlan.outReverbSendCurves.lastObject.endValue <= 0.851 &&
+              fxPlan.outReverbDryWetCurves.count > 0 &&
+              fxPlan.outReverbDryWetCurves.lastObject.endValue <= 0.651 &&
+              fxPlan.outReverbDecayTimeCurves.count > 0 &&
+              fxPlan.inFilterCutoffCurves.count > 0 &&
+              fxPlan.inEqLowCurves.count > 0 &&
+              fxPlan.effectCurveSlotCount >= 10 &&
+              [fxPlan.activeEffectLabels containsObject:@"outLPF"] &&
+              [fxPlan.activeEffectLabels containsObject:@"outEqLow"] &&
+              [fxPlan.activeEffectLabels containsObject:@"outReverb"] &&
+              [fxPlan.activeEffectLabels containsObject:@"inLPF"] &&
+              [fxPlan.activeEffectLabels containsObject:@"inEqLow"],
+              [NSString stringWithFormat:@"Apple RemixFX dual-filter + reverb maps cleanly to bounded Spotify curves (slots=%lu labels=%@)",
+               (unsigned long)fxPlan.effectCurveSlotCount, fxPlan.activeEffectLabels]);
+
+        // Neutral/bypass FX must not emit curve slots.
+        NSDictionary *neutralTransition = @{
+            @"summary": @{ @"outgoingSongTimeRange": @[@187.0, @192.0], @"incomingSongTimeRange": @[@4.5, @9.5] },
+            @"schedule": @{ @"continuous": @{ @"_0": @{
+                @"outgoingSongSchedule": @{
+                    @"startPlaybackSongTime": @187.0,
+                    @"playbackTransitionTimeRange": @[@0, @5.0],
+                    @"automations": @[
+                        automation(@"ts_rate", @[point(187.0, 1.0)]),
+                        automation(@"out_gain", @[point(187.0, 1.0), point(192.0, 0.0)]),
+                        automation(@"remixfx_filter_a_type", @[point(187.0, 0.0)]),
+                        automation(@"remixfx_filter_a_cutoff", @[point(187.0, 20000.0), point(192.0, 20000.0)]),
+                        automation(@"remixfx_filter_b_type", @[point(187.0, 1.0)]),
+                        automation(@"remixfx_filter_b_cutoff", @[point(187.0, 20.0), point(192.0, 20.0)]),
+                        automation(@"remixfx_reverb_on", @[point(187.0, 0.0)]),
+                        automation(@"remixfx_reverb_send", @[point(187.0, 1.0)]),
+                    ],
+                },
+                @"incomingSongSchedule": @{
+                    @"startPlaybackSongTime": @4.5,
+                    @"playbackTransitionTimeRange": @[@0, @5.0],
+                    @"automations": @[
+                        automation(@"ts_rate", @[point(4.5, 1.0)]),
+                        automation(@"out_gain", @[point(4.5, 0.0), point(9.5, 1.0)]),
+                    ],
+                },
+            } } },
+        };
+        SGAppleAutoMixPlanData *neutralPlan = SGAppleAutoMixPlanFromTransition(neutralTransition, 120.0, 120.0, 200000, 200000);
+        check(neutralPlan != nil && neutralPlan.effectCurveSlotCount == 0 && neutralPlan.activeEffectLabels.count == 0,
+              @"bypassed LPF/HPF and disabled reverb emit zero Spotify effect curve slots");
+
+        // Apple audio-analysis acoustic feature extraction (BPM, key/mode, energy, danceability).
+        NSString *fullAnalysis = @"{\"musicKit\":{\"_0\":{\"audioAnalysis\":{\"attributes\":{\"bpm\":{\"beginning\":121,\"ending\":124,\"main\":123},\"key\":{\"main\":{\"tonic\":\"F#\",\"mode\":\"minor\"}},\"energy\":{\"main\":0.82},\"danceability\":{\"main\":0.74}}}}}}";
+        NSDictionary<NSString *, NSNumber *> *appleFeat = SGAppleAutoMixFeaturesFromAnalysis(fullAnalysis);
+        check(appleFeat != nil &&
+              fabs([appleFeat[@"fadeInBPM"] doubleValue] - 121.0) < 1e-6 &&
+              fabs([appleFeat[@"fadeOutBPM"] doubleValue] - 124.0) < 1e-6 &&
+              [appleFeat[@"key"] integerValue] == 6 &&
+              [appleFeat[@"mode"] integerValue] == 0 &&
+              fabs([appleFeat[@"energy"] doubleValue] - 0.82) < 1e-6 &&
+              fabs([appleFeat[@"danceability"] doubleValue] - 0.74) < 1e-6,
+              @"Apple audioAnalysis extracts separate fade-in/fade-out BPM, F# minor key/mode, energy and danceability");
 
         printf("AutoMix Apple plan checks: %d of %d right -- %s\n", checked - failed, checked, failed ? "FAIL" : "PASS");
         fflush(stdout);

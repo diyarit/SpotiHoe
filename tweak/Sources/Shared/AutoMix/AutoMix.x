@@ -558,21 +558,54 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
         if (p[@"crossfade"]) s.crossfade = [p[@"crossfade"] boolValue];
         if (p[@"ms"]) s.milliseconds = [p[@"ms"] integerValue];
         if (p[@"automix"] || p[@"crossfade"] || p[@"ms"]) SGTransitionSettingsWrite(s);
+        if (p[@"curveEffects"]) {
+            SGSetEnabled(SGKeyAutoMixCurveEffects, [p[@"curveEffects"] boolValue]);
+            SGAutoMixSettingsChanged();
+        }
+        if (p[@"smartShuffle"]) {
+            SGSetEnabled(SGKeyAutoMixSmartShuffle, [p[@"smartShuffle"] boolValue]);
+            SGAutoMixSettingsChanged();
+        }
+        if ([p[@"shuffle"] boolValue]) {
+            SGAutoMixTriggerSmartShuffle(YES);
+        }
         SGTransitionSettingsRead(&s);
-        id next = SGPlayerState().future.firstObject;
-        NSString *nowURI = SGURIString(SGPlayerState().track.URI);
+        SPTPlayerState *st = SGPlayerState();
+        id next = st.future.firstObject;
+        NSString *nowURI = SGURIString(st.track.URI);
         NSString *nextURI = [next isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? SGURIString(((SPTPlayerTrack *)next).URI) : nil;
         SGAppleAutoMixPlanData *applePlan = (nowURI.length && nextURI.length) ? SGAppleAutoMixCachedPlan(nowURI, nextURI) : nil;
         SGTransitionFacts *facts = SGAutoMixCurrentTransition();
+        NSMutableArray *upcoming = [NSMutableArray array];
+        if ([st.future isKindOfClass:NSArray.class]) {
+            NSUInteger limit = MIN((NSUInteger)8, st.future.count);
+            for (NSUInteger i = 0; i < limit; i++) {
+                id item = st.future[i];
+                if (![item isKindOfClass:NSClassFromString(@"SPTPlayerTrack")]) continue;
+                SPTPlayerTrack *tr = item;
+                [upcoming addObject:@{
+                    @"uri": SGURIString(tr.URI) ?: @"",
+                    @"title": tr.trackTitle ?: tr.metadata[@"title"] ?: @"",
+                    @"artist": tr.metadata[@"artist_name"] ?: @"",
+                }];
+            }
+        }
         result = @{
             @"localPlayback" : @(SGPlayerPlaybackIsLocal()),
             @"status" : SGAutoMixStatus() ?: @"",
             @"coreDiag" : SGAppleAutoMixCoreDiagnosticsSummary() ?: @"",
+            @"curveEffects" : @(SGAutoMixCurveEffectsEnabled()),
+            @"smartShuffle" : @(SGAutoMixSmartShuffleEnabled()),
+            @"shuffleStatus" : SGAutoMixShuffleStatus() ?: @"",
+            @"futureCount" : @([st.future isKindOfClass:NSArray.class] ? st.future.count : 0),
+            @"future" : upcoming,
             @"applePlan" : applePlan ? @{
                 @"outStartMs": @(applePlan.outStartMs), @"outDurationMs": @(applePlan.outDurationMs),
                 @"inStartMs": @(applePlan.inStartMs), @"inDurationMs": @(applePlan.inDurationMs),
                 @"overlapMs": @(applePlan.overlapMs), @"fromBPM": @(applePlan.fromBPM), @"toBPM": @(applePlan.toBPM),
                 @"speedRatio": @(applePlan.speedRatio), @"speedPoints": @(applePlan.speedPoints.count),
+                @"effectSlots": @(applePlan.effectCurveSlotCount),
+                @"activeEffects": applePlan.activeEffectLabels ?: @[],
                 @"params": applePlan.automationParameterIDs ?: @[],
             } : (id)NSNull.null,
             @"transition" : facts ? @{
@@ -589,7 +622,7 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
             @"saved" : [NSUserDefaults.standardUserDefaults arrayForKey:SGKeyAutoMixSaved] ?: @[],
             @"allows" : @(SGAutoMixAccountAllows()),
             // Every metadata key of the playing track and the next, to look for what a transition carries.
-            @"now" : SGPlayerState().track.metadata ?: @{},
+            @"now" : st.track.metadata ?: @{},
             @"next" : ([next isKindOfClass:NSClassFromString(@"SPTPlayerTrack")] ? ((SPTPlayerTrack *)next).metadata : nil) ?: @{},
         };
     });
@@ -638,6 +671,7 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
             SGLog(@"automix: Tier 1 ABI unavailable (esp=%d rc=%d), degrading gracefully to Tier 2/3", espOK, rcOK);
         }
         SGAppleAutoMixInstallCoreHooks();
+        SGAppleAutoMixRegisterMetadataBridge();
         SGAutoMixEchoOutDSPRegister();
         SGAutoMixDualDeckSetupObservers();
         static SGAutoMixWatch *watch;

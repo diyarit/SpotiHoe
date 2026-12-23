@@ -105,6 +105,29 @@ int main(void) {
         SGAutoMixAsyncFetchDeezerOne(untitled, ^(BOOL ok) { called = YES; hit = ok; });
         check(called && !hit, @"a track without a title never starts a Deezer lookup");
 
+        // Disk cache path must live under SpotiHoe/AutoMix (zero legacy spoti.pw path).
+        check([diskCacheURL().path containsString:@"SpotiHoe/AutoMix/features-cache.json"] &&
+              ![diskCacheURL().path containsString:@"spoti.pw"],
+              @"disk cache path lives under SpotiHoe/AutoMix");
+
+        // Registered Apple sync feature provider supplies separate fadeOut/fadeIn BPM + Camelot key + energy.
+        SGAutoMixRegisterAppleFeatureProviders(^NSDictionary<NSString *, NSNumber *> *(NSString *uri) {
+            if ([uri isEqualToString:@"spotify:track:appleSync1"]) {
+                return @{ @"fadeOutBPM": @124, @"fadeInBPM": @122, @"key": @6, @"mode": @0, @"energy": @0.82 };
+            }
+            return nil;
+        }, nil);
+        SGMetaTrack *appleTrack = [SGMetaTrack new];
+        appleTrack.URI = @"spotify:track:appleSync1";
+        appleTrack.trackTitle = @"Apple Sync Song";
+        appleTrack.metadata = @{ @"title": @"Apple Sync Song" };
+        SGAutoMixTrackFeatures *af = SGAutoMixFeaturesForTrack(appleTrack);
+        check(af && fabs(af.fadeOutTempoBPM - 124.0) < 1e-6 && fabs(af.fadeInTempoBPM - 122.0) < 1e-6 &&
+              [af.camelotCode isEqualToString:@"11A"] && [af.source isEqualToString:@"apple"] &&
+              fabs(af.energy - 0.82) < 1e-6,
+              @"registered Apple feature provider hydrates separate fade BPMs, Camelot key and energy");
+        SGAutoMixRegisterAppleFeatureProviders(nil, nil);
+
         printf("AutoMix metadata checks: %d of %d right -- %s\n", checked - failed, checked, failed ? "FAIL" : "PASS");
         fflush(stdout);
         return failed ? 1 : 0;

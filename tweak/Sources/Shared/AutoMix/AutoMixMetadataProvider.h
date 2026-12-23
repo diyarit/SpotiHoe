@@ -18,9 +18,19 @@
 @property (nonatomic) double speechiness;
 @property (nonatomic, copy) NSString *camelotCode;
 @property (nonatomic, copy) NSString *source;
+@property (nonatomic) double durationMs;
+@property (nonatomic, copy) NSString *isrc;
 @property (nonatomic) double fadeOutPositionSec;
 @property (nonatomic) double fadeInPositionSec;
 @end
+
+typedef NSDictionary<NSString *, NSNumber *> *(^SGAutoMixAppleSyncFeaturesBlock)(NSString *uri);
+typedef void (^SGAutoMixAppleBatchFeaturesBlock)(NSArray<NSDictionary *> *trackInfos,
+                                                 void (^completion)(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results));
+
+// Registers optional Apple Music catalog BPM/key/energy providers (wired by SGAppleAutoMix at launch).
+void SGAutoMixRegisterAppleFeatureProviders(SGAutoMixAppleSyncFeaturesBlock syncLookup,
+                                            SGAutoMixAppleBatchFeaturesBlock asyncBatch);
 
 SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track);
 double SGAutoMixEffectiveTempoDelta(double bpmA, double bpmB,

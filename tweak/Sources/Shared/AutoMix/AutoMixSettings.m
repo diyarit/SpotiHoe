@@ -103,16 +103,25 @@ UIViewController *SGAutoMixSettingsPage(void) {
         engineRow(SGL(@"settings.automix.where.autoplay.title", @"Autoplay"), nil, SGKeyAutoMixAutoplay),
     ];
 
+    SGModRow *smartShuffle = engineRow(SGL(@"settings.automix.smartshuffle.title", @"Smart queue shuffle"),
+                                       SGL(@"settings.automix.smartshuffle.subtitle", @"Reorder the active queue for beat-matched transitions"),
+                                       SGKeyAutoMixSmartShuffle);
+    smartShuffle.changed = ^(BOOL on) {
+        SGAutoMixSettingsChanged();
+        if (on && SGAutoMixEnabled() && SGAutoMixUsesBeatMatching()) SGAutoMixTriggerSmartShuffle(YES);
+    };
+
     NSArray<SGModRow *> *engine = @[
+        engineRow(SGL(@"settings.automix.curveeffects.title", @"Apple curve effects"),
+                  SGL(@"settings.automix.curveeffects.subtitle", @"Filter sweeps, bass swaps and reverb from Apple's mix"),
+                  SGKeyAutoMixCurveEffects),
         engineRow(SGL(@"settings.automix.dualdeck.title", @"On-device dual-deck mix"),
                   SGL(@"settings.automix.dualdeck.subtitle", @"Beat-matched isolator and bass swap for Lossless tracks"),
                   SGKeyAutoMixDualDeck),
         engineRow(SGL(@"settings.automix.echoout.title", @"Clash echo-out"),
                   SGL(@"settings.automix.echoout.subtitle", @"Echo tail into the next song when tempos clash"),
                   SGKeyAutoMixEchoOut),
-        engineRow(SGL(@"settings.automix.smartshuffle.title", @"Smart queue shuffle"),
-                  SGL(@"settings.automix.smartshuffle.subtitle", @"Reorder the active queue for beat-matched transitions"),
-                  SGKeyAutoMixSmartShuffle),
+        smartShuffle,
         engineRow(SGL(@"settings.automix.preservequeue.title", @"Keep hand-queued first"),
                   SGL(@"settings.automix.preservequeue.subtitle", @"Leave songs you manually queued at the front"),
                   SGKeyAutoMixPreserveQueue),

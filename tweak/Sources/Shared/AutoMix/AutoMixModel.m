@@ -35,6 +35,10 @@ BOOL SGAutoMixDualDeckEnabled(void) {
     return SGFlag(SGKeyAutoMixDualDeck, YES);
 }
 
+BOOL SGAutoMixCurveEffectsEnabled(void) {
+    return SGFlag(SGKeyAutoMixCurveEffects, YES);
+}
+
 NSInteger SGAutoMixBlendSeconds(void) {
     return MAX(1, MIN(12, SGInt(SGKeyAutoMixLength, 5)));
 }

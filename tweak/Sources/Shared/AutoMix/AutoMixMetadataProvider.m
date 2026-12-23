@@ -85,8 +85,34 @@ static dispatch_queue_t cacheIOQueue(void) {
 
 static NSURL *diskCacheURL(void) {
     NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    NSURL *dir = [caches URLByAppendingPathComponent:@"spoti.pw/AutoMix" isDirectory:YES];
+    NSURL *dir = [caches URLByAppendingPathComponent:@"SpotiHoe/AutoMix" isDirectory:YES];
     return [dir URLByAppendingPathComponent:@"features-cache.json"];
+}
+
+static os_unfair_lock sg_appleProviderLock = OS_UNFAIR_LOCK_INIT;
+static SGAutoMixAppleSyncFeaturesBlock sg_appleSyncProvider;
+static SGAutoMixAppleBatchFeaturesBlock sg_appleBatchProvider;
+
+void SGAutoMixRegisterAppleFeatureProviders(SGAutoMixAppleSyncFeaturesBlock syncLookup,
+                                            SGAutoMixAppleBatchFeaturesBlock asyncBatch) {
+    os_unfair_lock_lock(&sg_appleProviderLock);
+    sg_appleSyncProvider = [syncLookup copy];
+    sg_appleBatchProvider = [asyncBatch copy];
+    os_unfair_lock_unlock(&sg_appleProviderLock);
+}
+
+static SGAutoMixAppleSyncFeaturesBlock currentAppleSyncProvider(void) {
+    os_unfair_lock_lock(&sg_appleProviderLock);
+    SGAutoMixAppleSyncFeaturesBlock fn = sg_appleSyncProvider;
+    os_unfair_lock_unlock(&sg_appleProviderLock);
+    return fn;
+}
+
+static SGAutoMixAppleBatchFeaturesBlock currentAppleBatchProvider(void) {
+    os_unfair_lock_lock(&sg_appleProviderLock);
+    SGAutoMixAppleBatchFeaturesBlock fn = sg_appleBatchProvider;
+    os_unfair_lock_unlock(&sg_appleProviderLock);
+    return fn;
 }
 
 static os_unfair_lock sg_diskLock = OS_UNFAIR_LOCK_INIT;
@@ -274,6 +300,9 @@ static void saveFeaturesToMemoryAndDisk(SGAutoMixTrackFeatures *f) {
     [featureCache() setObject:f forKey:f.uri];
     NSMutableDictionary *entry = [NSMutableDictionary dictionary];
     entry[@"bpm"] = @(f.fadeOutTempoBPM);
+    if (isfinite(f.fadeInTempoBPM) && f.fadeInTempoBPM > 0 && fabs(f.fadeInTempoBPM - f.fadeOutTempoBPM) > 0.05) {
+        entry[@"bpmIn"] = @(f.fadeInTempoBPM);
+    }
     if (f.musicalKey >= 0) entry[@"key"] = @(f.musicalKey);
     if (f.musicalMode == 0 || f.musicalMode == 1) entry[@"mode"] = @(f.musicalMode);
     if (f.camelotCode.length) entry[@"camelot"] = f.camelotCode;
@@ -285,10 +314,11 @@ static void saveFeaturesToMemoryAndDisk(SGAutoMixTrackFeatures *f) {
 
 static void hydrateFromDiskEntry(SGAutoMixTrackFeatures *f, NSDictionary *entry) {
     if (![entry isKindOfClass:NSDictionary.class]) return;
-    double bpm = parseTempo(entry[@"bpm"]);
-    if (!isfinite(bpm)) return;
-    f.fadeOutTempoBPM = bpm;
-    f.fadeInTempoBPM = bpm;
+    double bpmOut = parseTempo(entry[@"bpm"]);
+    if (!isfinite(bpmOut)) return;
+    double bpmIn = parseTempo(entry[@"bpmIn"]);
+    f.fadeOutTempoBPM = bpmOut;
+    f.fadeInTempoBPM = isfinite(bpmIn) ? bpmIn : bpmOut;
     f.musicalKey = entry[@"key"] ? [entry[@"key"] integerValue] : -1;
     f.musicalMode = entry[@"mode"] ? [entry[@"mode"] integerValue] : -1;
     f.camelotCode = [entry[@"camelot"] isKindOfClass:NSString.class] ? entry[@"camelot"]
@@ -296,6 +326,30 @@ static void hydrateFromDiskEntry(SGAutoMixTrackFeatures *f, NSDictionary *entry)
     f.energy = entry[@"energy"] ? parseDouble(entry[@"energy"]) : NAN;
     f.danceability = entry[@"dance"] ? parseDouble(entry[@"dance"]) : NAN;
     f.source = [entry[@"src"] isKindOfClass:NSString.class] ? entry[@"src"] : @"cache";
+}
+
+static BOOL applyAppleFeaturesDict(SGAutoMixTrackFeatures *f, NSDictionary<NSString *, NSNumber *> *apple) {
+    if (!f || ![apple isKindOfClass:NSDictionary.class]) return NO;
+    double bpmOut = parseTempo(apple[@"fadeOutBPM"] ?: apple[@"bpm"]);
+    double bpmIn = parseTempo(apple[@"fadeInBPM"] ?: apple[@"bpm"]);
+    if (!isfinite(bpmOut) && isfinite(bpmIn)) bpmOut = bpmIn;
+    if (!isfinite(bpmIn) && isfinite(bpmOut)) bpmIn = bpmOut;
+    if (!isfinite(bpmOut)) return NO;
+    f.fadeOutTempoBPM = bpmOut;
+    f.fadeInTempoBPM = bpmIn;
+    double keyD = parseDouble(apple[@"key"]);
+    double modeD = parseDouble(apple[@"mode"]);
+    if (isfinite(keyD) && keyD >= 0 && keyD <= 11) f.musicalKey = (NSInteger)llround(keyD);
+    if (isfinite(modeD) && (modeD == 0 || modeD == 1)) f.musicalMode = (NSInteger)llround(modeD);
+    NSString *cam = camelotForKeyMode(f.musicalKey, f.musicalMode);
+    if (cam.length) f.camelotCode = cam;
+    double e = parseDouble(apple[@"energy"]);
+    if (isfinite(e)) f.energy = e;
+    double d = parseDouble(apple[@"danceability"]);
+    if (isfinite(d)) f.danceability = d;
+    f.source = @"apple";
+    saveFeaturesToMemoryAndDisk(f);
+    return YES;
 }
 
 SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
@@ -320,6 +374,9 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
     f.artistURI = SGURIString(safeGet(track, @"artistURI")) ?: ([meta[@"artist_uri"] isKindOfClass:NSString.class] ? meta[@"artist_uri"] : nil);
     id prov = safeGet(track, @"provider");
     f.provider = [prov isKindOfClass:NSString.class] ? prov : nil;
+    double durMs = parseDouble(meta[@"duration"]);
+    f.durationMs = (isfinite(durMs) && durMs > 0) ? durMs : 0;
+    f.isrc = [meta[@"isrc"] isKindOfClass:NSString.class] ? meta[@"isrc"] : nil;
 
     f.hasServerPlan = SGAutoMixHasTransition(meta);
     id trans = meta[@"automix.transition_uri"];
@@ -351,6 +408,11 @@ SGAutoMixTrackFeatures *SGAutoMixFeaturesForTrack(id track) {
         f.source = @"spotify";
         [featureCache() setObject:f forKey:uri];
     } else {
+        SGAutoMixAppleSyncFeaturesBlock appleSync = currentAppleSyncProvider();
+        NSDictionary<NSString *, NSNumber *> *appleEntry = appleSync ? appleSync(uri) : nil;
+        if (appleEntry && applyAppleFeaturesDict(f, appleEntry)) {
+            return f;
+        }
         NSDictionary *diskEntry = readDiskMirrorEntry(uri);
         if (diskEntry) {
             hydrateFromDiskEntry(f, diskEntry);
@@ -554,10 +616,33 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
             });
         };
 
-        // Hard 6.0s overall async deadline (no semaphore blocking!)
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        // Hard 8.5s overall async deadline (no semaphore blocking!)
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.5 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             finishOnce();
         });
+
+        void (^runDeezerForMissing)(NSArray<SGAutoMixTrackFeatures *> *) = ^(NSArray<SGAutoMixTrackFeatures *> *remaining) {
+            [stateLock lock];
+            BOOL alreadyDone = finished;
+            [stateLock unlock];
+            if (alreadyDone || !remaining.count) {
+                finishOnce();
+                return;
+            }
+            NSUInteger cap = MIN((NSUInteger)15, remaining.count);
+            NSArray<SGAutoMixTrackFeatures *> *capped = [remaining subarrayWithRange:NSMakeRange(0, cap)];
+            // Rate-capped to at most 4 concurrent async Deezer lookups without retain cycles
+            SGDeezerPump *pump = [SGDeezerPump new];
+            pump.lock = stateLock;
+            pump.items = capped;
+            pump.onDone = ^(NSUInteger dHits) {
+                [stateLock lock];
+                deezerHits = dHits;
+                [stateLock unlock];
+                finishOnce();
+            };
+            [pump start];
+        };
 
         NSUInteger batchEnd = MIN((NSUInteger)40, misses.count);
         NSArray<SGAutoMixTrackFeatures *> *reccoBatch = [misses subarrayWithRange:NSMakeRange(0, batchEnd)];
@@ -573,24 +658,68 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
                 if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) {
                     [stillMissing addObject:f];
                 }
-                if (stillMissing.count >= 15) break; // capped to next 15 misses
+                if (stillMissing.count >= 16) break;
             }
             if (!stillMissing.count) {
                 finishOnce();
                 return;
             }
 
-            // Rate-capped to at most 4 concurrent async Deezer lookups without retain cycles
-            SGDeezerPump *pump = [SGDeezerPump new];
-            pump.lock = stateLock;
-            pump.items = stillMissing;
-            pump.onDone = ^(NSUInteger dHits) {
+            SGAutoMixAppleBatchFeaturesBlock appleBatch = currentAppleBatchProvider();
+            if (!appleBatch) {
+                runDeezerForMissing(stillMissing);
+                return;
+            }
+
+            NSMutableArray<NSDictionary *> *infos = [NSMutableArray arrayWithCapacity:stillMissing.count];
+            NSMutableDictionary<NSString *, SGAutoMixTrackFeatures *> *byURI = [NSMutableDictionary dictionary];
+            for (SGAutoMixTrackFeatures *f in stillMissing) {
+                if (!f.uri.length) continue;
+                byURI[f.uri] = f;
+                [infos addObject:@{
+                    @"uri": f.uri,
+                    @"title": f.title ?: @"",
+                    @"artist": f.artistName ?: @"",
+                    @"durationMs": @(f.durationMs),
+                    @"isrc": f.isrc ?: @"",
+                }];
+            }
+            if (!infos.count) {
+                runDeezerForMissing(stillMissing);
+                return;
+            }
+
+            appleBatch(infos, ^(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results) {
                 [stateLock lock];
-                deezerHits = dHits;
+                BOOL doneAlready = finished;
                 [stateLock unlock];
-                finishOnce();
-            };
-            [pump start];
+                if (doneAlready) return;
+
+                NSUInteger appleHits = 0;
+                for (NSString *uri in results) {
+                    SGAutoMixTrackFeatures *target = byURI[uri];
+                    if (target && applyAppleFeaturesDict(target, results[uri])) {
+                        appleHits++;
+                    }
+                }
+                if (appleHits > 0) {
+                    [stateLock lock];
+                    reccoHits += appleHits;
+                    [stateLock unlock];
+                }
+
+                NSMutableArray<SGAutoMixTrackFeatures *> *afterApple = [NSMutableArray array];
+                for (SGAutoMixTrackFeatures *f in stillMissing) {
+                    if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) {
+                        [afterApple addObject:f];
+                    }
+                }
+                if (!afterApple.count) {
+                    finishOnce();
+                    return;
+                }
+                runDeezerForMissing(afterApple);
+            });
         });
     });
 }

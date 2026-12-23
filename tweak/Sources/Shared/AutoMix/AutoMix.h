@@ -23,6 +23,7 @@
 #define SGKeyAutoMixPreserveQueue @"spotihoe.automix.preserveQueue"
 #define SGKeyAutoMixEchoOut @"spotihoe.automix.echoOut"
 #define SGKeyAutoMixDualDeck @"spotihoe.automix.dualDeck"
+#define SGKeyAutoMixCurveEffects @"spotihoe.automix.curveEffects"
 // Where AutoMix applies (Chroma's Where section): contexts it runs in, and whether queued/autoplay songs join in.
 #define SGKeyAutoMixPlaylists @"spotihoe.automix.playlists"
 #define SGKeyAutoMixLikedSongs @"spotihoe.automix.likedsongs"
@@ -74,6 +75,7 @@ BOOL SGAutoMixSmartShuffleEnabled(void);
 BOOL SGAutoMixPreserveHandQueue(void);
 BOOL SGAutoMixEchoOutEnabled(void);
 BOOL SGAutoMixDualDeckEnabled(void);
+BOOL SGAutoMixCurveEffectsEnabled(void);
 BOOL SGAutoMixTrackAllowed(NSString *uri, NSString *provider);
 BOOL SGAutoMixHasTransition(NSDictionary *metadata);
 NSDictionary *SGAutoMixContextMetadata(NSString *uri, NSDictionary *metadata);

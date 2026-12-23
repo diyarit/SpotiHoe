@@ -2,6 +2,7 @@
 // and thread-safe plan cache read by Spotify 9.2.6's core AutomixAuto transform hook.
 
 #import "SGAppleAutoMix.h"
+#import "AutoMixMetadataProvider.h"
 #import "Core/SGDataRoot.h"
 #import "Core/SGLog.h"
 #import "Shared/AnimatedArtwork/SGMotionCatalog.h"
@@ -104,10 +105,19 @@ void SGAppleAutoMixClearPlans(void) {
 static const NSUInteger kMaxCachedAnalyses = 128;
 static const NSTimeInterval kDiskAnalysisMaxAge = 14 * 24 * 3600;
 
+static NSLock *sg_analysisLock;
 static NSMutableDictionary<NSString *, NSDictionary *> *sg_analysisCache; // key -> @{@"json": ..., @"at": NSDate}
+static NSMutableDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *sg_parsedFeatureCache;
 static NSMutableArray<NSString *> *sg_analysisOrder;
 static NSMutableDictionary<NSString *, NSMutableArray<void (^)(NSString *)> *> *sg_analysisWaiters;
 static BOOL sg_analysisDiskLoaded;
+
+static void sg_analysis_lock_init(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sg_analysisLock = [NSLock new];
+    });
+}
 
 static dispatch_queue_t sg_disk_queue(void) {
     static dispatch_queue_t q;
@@ -123,12 +133,21 @@ static NSURL *sg_analysis_cache_file(void) {
 }
 
 static void sg_analysis_cache_setup(void) {
-    if (sg_analysisCache) return;
+    sg_analysis_lock_init();
+    [sg_analysisLock lock];
+    if (sg_analysisCache) {
+        [sg_analysisLock unlock];
+        return;
+    }
     sg_analysisCache = [NSMutableDictionary dictionary];
+    sg_parsedFeatureCache = [NSMutableDictionary dictionary];
     sg_analysisOrder = [NSMutableArray array];
     sg_analysisWaiters = [NSMutableDictionary dictionary];
-    if (sg_analysisDiskLoaded) return;
+    BOOL shouldLoad = !sg_analysisDiskLoaded;
     sg_analysisDiskLoaded = YES;
+    [sg_analysisLock unlock];
+    if (!shouldLoad) return;
+
     NSURL *file = sg_analysis_cache_file();
     dispatch_async(sg_disk_queue(), ^{
         NSDictionary *stored = [NSDictionary dictionaryWithContentsOfURL:file];
@@ -145,24 +164,27 @@ static void sg_analysis_cache_setup(void) {
             valid[key] = entry;
         }
         if (!valid.count) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            for (NSString *key in valid) {
-                if (!sg_analysisCache[key]) {
-                    sg_analysisCache[key] = valid[key];
-                    [sg_analysisOrder addObject:key];
-                }
+        [sg_analysisLock lock];
+        for (NSString *key in valid) {
+            if (!sg_analysisCache[key]) {
+                sg_analysisCache[key] = valid[key];
+                [sg_analysisOrder addObject:key];
             }
-            while (sg_analysisOrder.count > kMaxCachedAnalyses) {
-                NSString *oldest = sg_analysisOrder.firstObject;
-                [sg_analysisOrder removeObjectAtIndex:0];
-                [sg_analysisCache removeObjectForKey:oldest];
-            }
-        });
+        }
+        while (sg_analysisOrder.count > kMaxCachedAnalyses) {
+            NSString *oldest = sg_analysisOrder.firstObject;
+            [sg_analysisOrder removeObjectAtIndex:0];
+            [sg_analysisCache removeObjectForKey:oldest];
+            [sg_parsedFeatureCache removeObjectForKey:oldest];
+        }
+        [sg_analysisLock unlock];
     });
 }
 
 static void sg_persist_analysis_cache(void) {
+    [sg_analysisLock lock];
     NSDictionary *snapshot = [sg_analysisCache copy];
+    [sg_analysisLock unlock];
     NSURL *file = sg_analysis_cache_file();
     dispatch_async(sg_disk_queue(), ^{
         [NSFileManager.defaultManager createDirectoryAtURL:file.URLByDeletingLastPathComponent
@@ -182,21 +204,50 @@ static NSString *sg_analysis_cache_key(NSDictionary *info) {
 static void sg_cache_analysis(NSString *key, NSString *json) {
     if (!key.length || !json.length) return;
     sg_analysis_cache_setup();
+    NSDictionary<NSString *, NSNumber *> *parsed = SGAppleAutoMixFeaturesFromAnalysis(json);
+    [sg_analysisLock lock];
     [sg_analysisOrder removeObject:key];
     [sg_analysisOrder addObject:key];
     sg_analysisCache[key] = @{ @"json": json, @"at": NSDate.date };
+    if (parsed) sg_parsedFeatureCache[key] = parsed;
+    else [sg_parsedFeatureCache removeObjectForKey:key];
     while (sg_analysisOrder.count > kMaxCachedAnalyses) {
         NSString *oldest = sg_analysisOrder.firstObject;
         [sg_analysisOrder removeObjectAtIndex:0];
         [sg_analysisCache removeObjectForKey:oldest];
+        [sg_parsedFeatureCache removeObjectForKey:oldest];
     }
+    [sg_analysisLock unlock];
     sg_persist_analysis_cache();
+}
+
+static NSDictionary<NSString *, NSNumber *> *sg_cached_features_for_uri(NSString *uri) {
+    if (!uri.length) return nil;
+    sg_analysis_cache_setup();
+    [sg_analysisLock lock];
+    NSDictionary<NSString *, NSNumber *> *parsed = sg_parsedFeatureCache[uri];
+    NSString *json = parsed ? nil : sg_string(sg_analysisCache[uri][@"json"]);
+    [sg_analysisLock unlock];
+    if (parsed) return parsed;
+    if (!json.length) return nil;
+    parsed = SGAppleAutoMixFeaturesFromAnalysis(json);
+    if (parsed) {
+        [sg_analysisLock lock];
+        sg_parsedFeatureCache[uri] = parsed;
+        [sg_analysisLock unlock];
+    }
+    return parsed;
 }
 
 static void sg_fetch_analysis(NSDictionary *info, void (^done)(NSString *json)) {
     sg_analysis_cache_setup();
     NSString *key = sg_analysis_cache_key(info);
-    NSString *cached = key.length ? sg_string(sg_analysisCache[key][@"json"]) : nil;
+    NSString *cached = nil;
+    if (key.length) {
+        [sg_analysisLock lock];
+        cached = sg_string(sg_analysisCache[key][@"json"]);
+        [sg_analysisLock unlock];
+    }
     if (cached.length) {
         done(cached);
         return;
@@ -356,10 +407,11 @@ static void sg_run_plan_pair(NSDictionary *fromInfo, NSDictionary *toInfo, BOOL 
                     return;
                 }
                 sg_store_plan(fromURI, toURI, plan);
-                SGLog(@"automix apple: plan ready %@ out=%lld/%lldms in=%lld/%lldms overlap=%lldms bpm=%.1f->%.1f ratio=%.4f speedPts=%lu params=[%@]",
+                SGLog(@"automix apple: plan ready %@ out=%lld/%lldms in=%lld/%lldms overlap=%lldms bpm=%.1f->%.1f ratio=%.4f speedPts=%lu fx=[%@] params=[%@]",
                       pairKey, (long long)plan.outStartMs, (long long)plan.outDurationMs,
                       (long long)plan.inStartMs, (long long)plan.inDurationMs, (long long)plan.overlapMs,
                       plan.fromBPM, plan.toBPM, plan.speedRatio, (unsigned long)plan.speedPoints.count,
+                      [plan.activeEffectLabels componentsJoinedByString:@","],
                       [plan.automationParameterIDs componentsJoinedByString:@","]);
                 finish(plan, @"ok");
             });
@@ -387,5 +439,80 @@ void SGAppleAutoMixPreplanPair(NSDictionary *fromInfo, NSDictionary *toInfo,
                                void (^completion)(SGAppleAutoMixPlanData *plan)) {
     sg_run_plan_pair(fromInfo, toInfo, YES, ^(SGAppleAutoMixPlanData *plan, NSString *reason) {
         if (completion) completion(plan);
+    });
+}
+
+#pragma mark - Metadata provider bridge (Apple BPM/key/energy for Smart Queue Shuffle)
+
+@interface SGAppleFeatureBatchPump : NSObject
+@property (nonatomic, copy) NSArray<NSDictionary *> *items;
+@property (nonatomic) NSUInteger nextIndex;
+@property (nonatomic) NSUInteger active;
+@property (nonatomic) BOOL finished;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results;
+@property (nonatomic, copy) void (^onDone)(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results);
+- (void)start;
+- (void)finishIfNeeded;
+@end
+
+@implementation SGAppleFeatureBatchPump
+- (void)finishIfNeeded {
+    if (self.finished) return;
+    self.finished = YES;
+    NSDictionary *snapshot = [self.results copy];
+    void (^done)(NSDictionary *) = self.onDone;
+    self.onDone = nil;
+    if (done) done(snapshot);
+}
+- (void)start {
+    if (self.finished) return;
+    while (self.active < 4 && self.nextIndex < self.items.count) {
+        NSDictionary *info = self.items[self.nextIndex++];
+        NSString *uri = sg_string(info[@"uri"]);
+        if (!uri.length) continue;
+        self.active++;
+        sg_fetch_analysis(info, ^(NSString *json) {
+            if (!self.finished && json.length) {
+                NSDictionary<NSString *, NSNumber *> *feat = sg_cached_features_for_uri(uri) ?: SGAppleAutoMixFeaturesFromAnalysis(json);
+                if (feat) self.results[uri] = feat;
+            }
+            if (self.active > 0) self.active--;
+            if (self.nextIndex >= self.items.count && self.active == 0) {
+                [self finishIfNeeded];
+            } else {
+                [self start];
+            }
+        });
+    }
+    if (self.nextIndex >= self.items.count && self.active == 0) {
+        [self finishIfNeeded];
+    }
+}
+@end
+
+void SGAppleAutoMixRegisterMetadataBridge(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sg_analysis_cache_setup();
+        SGAutoMixRegisterAppleFeatureProviders(
+            ^NSDictionary<NSString *, NSNumber *> *(NSString *uri) {
+                return sg_cached_features_for_uri(uri);
+            },
+            ^(NSArray<NSDictionary *> *trackInfos, void (^completion)(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results)) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!trackInfos.count) {
+                        if (completion) completion(@{});
+                        return;
+                    }
+                    SGAppleFeatureBatchPump *pump = [SGAppleFeatureBatchPump new];
+                    pump.items = trackInfos;
+                    pump.results = [NSMutableDictionary dictionary];
+                    pump.onDone = completion;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        [pump finishIfNeeded];
+                    });
+                    [pump start];
+                });
+            });
     });
 }

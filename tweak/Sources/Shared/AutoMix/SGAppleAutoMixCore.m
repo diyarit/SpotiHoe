@@ -65,10 +65,12 @@ _Atomic uint32_t gSGCoreAutomixBypassCount;
 
 static _Atomic uint32_t gCoreActive;
 static _Atomic uint32_t gCoreHasPlans;
+static _Atomic uint32_t gCoreCurveEffects = 1;
 static _Atomic uint32_t gCorePredicateAllowCount;
 static _Atomic uint32_t gCoreStateInjectCount;
 static _Atomic uint32_t gCoreMapLookupCount;
 static _Atomic uint32_t gCoreMapHitCount;
+static _Atomic uint32_t gCoreEffectInjectCount;
 
 static NSLock *gInjectedLock;
 static NSMutableSet<NSString *> *gInjectedPairs;
@@ -123,6 +125,14 @@ void SGAppleAutoMixCoreSetActive(BOOL active) {
     sg_core_update_bypass_flag();
 }
 
+void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled) {
+    atomic_store_explicit(&gCoreCurveEffects, enabled ? 1u : 0u, memory_order_relaxed);
+}
+
+BOOL SGAppleAutoMixCoreCurveEffectsEnabled(void) {
+    return atomic_load_explicit(&gCoreCurveEffects, memory_order_relaxed) != 0;
+}
+
 BOOL SGAppleAutoMixCoreHooksInstalled(void) {
     return gCoreInstalled;
 }
@@ -166,14 +176,15 @@ typedef struct {
     uint32_t pad;         // +0x24
 } SGCoreUnorderedMap; // 40 bytes (libc++ __hash_table)
 
+enum { kSGCoreMaxCurveSlots = 32 };
+
 typedef struct {
     SGCoreUnorderedMap map;
     void *bucket0;
     uint8_t entry[0x508] __attribute__((aligned(16)));
-    SGCoreCurveSegment *outGainSegs;
-    SGCoreCurvePoint *outGainPts;
-    SGCoreCurveSegment *inGainSegs;
-    SGCoreCurvePoint *inGainPts;
+    SGCoreCurveSegment *curveSegs[kSGCoreMaxCurveSlots];
+    SGCoreCurvePoint *curvePts[kSGCoreMaxCurveSlots];
+    uint32_t curveSlotCount;
     SGCoreSpeedPoint *speedPts;
 } SGCoreThreadScratch;
 
@@ -182,10 +193,11 @@ static pthread_once_t gScratchKeyOnce = PTHREAD_ONCE_INIT;
 
 static void sg_free_scratch_buffers(SGCoreThreadScratch *s) {
     if (!s) return;
-    free(s->outGainSegs); s->outGainSegs = NULL;
-    free(s->outGainPts);  s->outGainPts = NULL;
-    free(s->inGainSegs);  s->inGainSegs = NULL;
-    free(s->inGainPts);   s->inGainPts = NULL;
+    for (uint32_t i = 0; i < s->curveSlotCount && i < kSGCoreMaxCurveSlots; i++) {
+        free(s->curveSegs[i]); s->curveSegs[i] = NULL;
+        free(s->curvePts[i]);  s->curvePts[i] = NULL;
+    }
+    s->curveSlotCount = 0;
     free(s->speedPts);    s->speedPts = NULL;
 }
 
@@ -228,17 +240,17 @@ static BOOL sg_read_cpp_string(const void *ptr, const char **outData, size_t *ou
     return YES;
 }
 
-static void sg_fill_curve_vec(uint8_t *payload, size_t vecOffset,
+static BOOL sg_fill_curve_vec(uint8_t *payload, size_t vecOffset,
                               NSArray<SGAppleAutoMixCurveSegment *> *segments,
-                              SGCoreCurveSegment **outSegBuf, SGCoreCurvePoint **outPtBuf) {
+                              SGCoreThreadScratch *scratch) {
     NSUInteger count = segments.count;
-    if (!count) return;
+    if (!count || !scratch || scratch->curveSlotCount >= kSGCoreMaxCurveSlots) return NO;
     SGCoreCurveSegment *segs = (SGCoreCurveSegment *)calloc(count, sizeof(SGCoreCurveSegment));
     SGCoreCurvePoint *pts = (SGCoreCurvePoint *)calloc(count * 2, sizeof(SGCoreCurvePoint));
     if (!segs || !pts) {
         free(segs);
         free(pts);
-        return;
+        return NO;
     }
     for (NSUInteger i = 0; i < count; i++) {
         SGAppleAutoMixCurveSegment *seg = segments[i];
@@ -255,8 +267,10 @@ static void sg_fill_curve_vec(uint8_t *payload, size_t vecOffset,
     }
     SGCoreVec vec = { segs, segs + count, segs + count };
     memcpy(payload + vecOffset, &vec, sizeof(vec));
-    *outSegBuf = segs;
-    *outPtBuf = pts;
+    uint32_t slot = scratch->curveSlotCount++;
+    scratch->curveSegs[slot] = segs;
+    scratch->curvePts[slot] = pts;
+    return YES;
 }
 
 static void sg_fill_speed_vec(uint8_t *payload, size_t vecOffset,
@@ -353,15 +367,57 @@ __attribute__((used)) void *sg_core_map_hook(void *self, uintptr_t lr, void *out
                 uint64_t hash = gCoreKeyHashFn((uint8_t *)&s->map + 0x18, s->entry + 0x10);
                 *(uint64_t *)(s->entry + 0x08) = hash;
 
-                // Payload at entry + 0x70 (size 0x460).
+                // Payload at entry + 0x70 (size 0x460), curve vector offsets verified in Spotify 9.2.6 (0x109160f8c & 0x103b5b8c0).
                 uint8_t *payload = s->entry + 0x70;
                 *(int64_t *)(payload + 0x000) = plan.outStartMs;
                 *(int64_t *)(payload + 0x008) = plan.outDurationMs;
-                sg_fill_curve_vec(payload, 0x010, plan.outGainCurves, &s->outGainSegs, &s->outGainPts);
+                sg_fill_curve_vec(payload, 0x010, plan.outGainCurves, s);
 
                 *(int64_t *)(payload + 0x208) = plan.inStartMs;
                 *(int64_t *)(payload + 0x210) = plan.inDurationMs;
-                sg_fill_curve_vec(payload, 0x218, plan.inGainCurves, &s->inGainSegs, &s->inGainPts);
+                sg_fill_curve_vec(payload, 0x218, plan.inGainCurves, s);
+
+                uint32_t fxSlots = 0;
+                if (atomic_load_explicit(&gCoreCurveEffects, memory_order_relaxed)) {
+                    // Outgoing EQ / Filter / Echo / Reverb curves (+0x028..+0x178)
+                    fxSlots += sg_fill_curve_vec(payload, 0x028, plan.outEqLowCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x040, plan.outEqMidCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x058, plan.outEqHighCurves, s) ? 1u : 0u;
+                    if (sg_fill_curve_vec(payload, 0x070, plan.outFilterCutoffCurves, s)) {
+                        fxSlots++;
+                        fxSlots += sg_fill_curve_vec(payload, 0x088, plan.outFilterResonanceCurves, s) ? 1u : 0u;
+                    }
+                    fxSlots += sg_fill_curve_vec(payload, 0x0a0, plan.outEchoSendCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x0b8, plan.outEchoDryWetCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x0d0, plan.outEchoDelayTimeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x0e8, plan.outEchoFeedbackCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x100, plan.outReverbSendCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x118, plan.outReverbDryWetCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x130, plan.outReverbRoomSizeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x148, plan.outReverbDecayTimeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x160, plan.outReverbDampingCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x178, plan.outReverbBrightnessCurves, s) ? 1u : 0u;
+
+                    // Incoming EQ / Filter / Echo / Reverb curves (+0x230..+0x380)
+                    fxSlots += sg_fill_curve_vec(payload, 0x230, plan.inEqLowCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x248, plan.inEqMidCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x260, plan.inEqHighCurves, s) ? 1u : 0u;
+                    if (sg_fill_curve_vec(payload, 0x278, plan.inFilterCutoffCurves, s)) {
+                        fxSlots++;
+                        fxSlots += sg_fill_curve_vec(payload, 0x290, plan.inFilterResonanceCurves, s) ? 1u : 0u;
+                    }
+                    fxSlots += sg_fill_curve_vec(payload, 0x2a8, plan.inEchoSendCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x2c0, plan.inEchoDryWetCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x2d8, plan.inEchoDelayTimeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x2f0, plan.inEchoFeedbackCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x308, plan.inReverbSendCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x320, plan.inReverbDryWetCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x338, plan.inReverbRoomSizeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x350, plan.inReverbDecayTimeCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x368, plan.inReverbDampingCurves, s) ? 1u : 0u;
+                    fxSlots += sg_fill_curve_vec(payload, 0x380, plan.inReverbBrightnessCurves, s) ? 1u : 0u;
+                    if (fxSlots > 0) atomic_fetch_add_explicit(&gCoreEffectInjectCount, 1, memory_order_relaxed);
+                }
 
                 *(int64_t *)(payload + 0x3e0) = plan.overlapMs;
                 sg_fill_speed_vec(payload, 0x3e8, plan.speedPoints, &s->speedPts);
@@ -372,10 +428,11 @@ __attribute__((used)) void *sg_core_map_hook(void *self, uintptr_t lr, void *out
 
                 uint32_t hit = atomic_fetch_add_explicit(&gCoreMapHitCount, 1, memory_order_relaxed);
                 if (hit < 32) {
-                    SGLog(@"automix core: injected %@ -> %@ out=%lld/%lldms in=%lld/%lldms overlap=%lldms speedPts=%lu ratio=%.4f (hit %u)",
+                    SGLog(@"automix core: injected %@ -> %@ out=%lld/%lldms in=%lld/%lldms overlap=%lldms speedPts=%lu ratio=%.4f fxSlots=%u fx=[%@] (hit %u)",
                           fromURI, toURI, (long long)plan.outStartMs, (long long)plan.outDurationMs,
                           (long long)plan.inStartMs, (long long)plan.inDurationMs, (long long)plan.overlapMs,
-                          (unsigned long)plan.speedPoints.count, plan.speedRatio, hit + 1);
+                          (unsigned long)plan.speedPoints.count, plan.speedRatio, fxSlots,
+                          fxSlots ? [plan.activeEffectLabels componentsJoinedByString:@","] : @"off", hit + 1);
                 }
                 result = &s->map;
             }
@@ -521,19 +578,24 @@ void SGAppleAutoMixInstallCoreHooks(void) {
 
 NSString *SGAppleAutoMixCoreDiagnosticsSummary(void) {
     if (!gCoreInstalled) return @"Core AutomixAuto hooks: inactive";
-    return [NSString stringWithFormat:@"Core AutomixAuto hooks: active=%u pred=%u state=%u lookups=%u hits=%u bypass=%u",
+    return [NSString stringWithFormat:@"Core AutomixAuto hooks: active=%u fx=%u pred=%u state=%u lookups=%u hits=%u fxHits=%u bypass=%u",
             atomic_load_explicit(&gCoreActive, memory_order_relaxed),
+            atomic_load_explicit(&gCoreCurveEffects, memory_order_relaxed),
             atomic_load_explicit(&gCorePredicateAllowCount, memory_order_relaxed),
             atomic_load_explicit(&gCoreStateInjectCount, memory_order_relaxed),
             atomic_load_explicit(&gCoreMapLookupCount, memory_order_relaxed),
             atomic_load_explicit(&gCoreMapHitCount, memory_order_relaxed),
+            atomic_load_explicit(&gCoreEffectInjectCount, memory_order_relaxed),
             atomic_load_explicit(&gSGCoreAutomixBypassCount, memory_order_relaxed)];
 }
 
 #else
 
+static _Atomic uint32_t gCoreCurveEffects = 1;
 void SGAppleAutoMixCoreNotifyPlanAvailability(BOOL hasPlans) { (void)hasPlans; }
 void SGAppleAutoMixCoreSetActive(BOOL active) { (void)active; }
+void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled) { atomic_store_explicit(&gCoreCurveEffects, enabled ? 1u : 0u, memory_order_relaxed); }
+BOOL SGAppleAutoMixCoreCurveEffectsEnabled(void) { return atomic_load_explicit(&gCoreCurveEffects, memory_order_relaxed) != 0; }
 BOOL SGAppleAutoMixCoreHooksInstalled(void) { return NO; }
 BOOL SGAppleAutoMixCoreHasInjectedPair(NSString *fromURI, NSString *toURI) { (void)fromURI; (void)toURI; return NO; }
 void SGAppleAutoMixInstallCoreHooks(void) {}

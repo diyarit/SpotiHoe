@@ -36,6 +36,38 @@
 @property (nonatomic, readwrite) double speedRatio;
 @property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outGainCurves;
 @property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inGainCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEqLowCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEqMidCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEqHighCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outFilterCutoffCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outFilterResonanceCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEchoSendCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEchoDryWetCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEchoDelayTimeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outEchoFeedbackCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbSendCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbDryWetCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbRoomSizeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbDecayTimeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbDampingCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *outReverbBrightnessCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEqLowCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEqMidCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEqHighCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inFilterCutoffCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inFilterResonanceCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEchoSendCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEchoDryWetCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEchoDelayTimeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inEchoFeedbackCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbSendCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbDryWetCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbRoomSizeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbDecayTimeCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbDampingCurves;
+@property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixCurveSegment *> *inReverbBrightnessCurves;
+@property (nonatomic, readwrite) NSUInteger effectCurveSlotCount;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *activeEffectLabels;
 @property (nonatomic, readwrite, copy) NSArray<SGAppleAutoMixSpeedPoint *> *speedPoints;
 @property (nonatomic, readwrite, copy) NSDictionary<NSString *, NSString *> *outgoingMetadata;
 @property (nonatomic, readwrite, copy) NSDictionary<NSString *, NSString *> *incomingMetadata;
@@ -99,6 +131,7 @@ typedef NS_ENUM(NSInteger, SGPointCurveKind) {
     SGPointCurveSCurve,
     SGPointCurveEqualPower,
     SGPointCurveHold,
+    SGPointCurveSquareRoot,
 };
 
 static SGPointCurveKind SGParseCurveKind(id rawCurve, double *outPower) {
@@ -109,6 +142,15 @@ static SGPointCurveKind SGParseCurveKind(id rawCurve, double *outPower) {
     if (c[@"hold"] || c[@"step"]) return SGPointCurveHold;
     if (c[@"sCurve"] || c[@"s_curve"] || c[@"smoothstep"]) return SGPointCurveSCurve;
     if (c[@"equalPower"] || c[@"equal_power"] || c[@"sine"] || c[@"cosine"]) return SGPointCurveEqualPower;
+    if (c[@"squareRoot"] || c[@"square_root"]) return SGPointCurveSquareRoot;
+    if (c[@"cubic"]) {
+        if (outPower) *outPower = 3.0;
+        return SGPointCurveExponential;
+    }
+    if (c[@"fourthPower"] || c[@"fourth_power"]) {
+        if (outPower) *outPower = 4.0;
+        return SGPointCurveExponential;
+    }
     id exp = c[@"exponential"] ?: c[@"power"] ?: c[@"easeIn"];
     if (exp) {
         if ([exp isKindOfClass:NSDictionary.class]) {
@@ -133,6 +175,8 @@ static double SGApplyCurveShape(double u, SGPointCurveKind kind, double power) {
     switch (kind) {
         case SGPointCurveHold:
             return u < 1.0 ? 0.0 : 1.0;
+        case SGPointCurveSquareRoot:
+            return sqrt(u);
         case SGPointCurveExponential:
             return pow(u, power);
         case SGPointCurveLogarithmic:
@@ -401,6 +445,380 @@ static NSArray<SGAppleAutoMixSpeedPoint *> *SGBuildSpeedPoints(NSArray<NSDiction
     return pts;
 }
 
+// Samples an arbitrary song-time -> [0, 1] function into compact piecewise-linear Spotify curve segments.
+static NSArray<SGAppleAutoMixCurveSegment *> *SGSampleMappedCurve(double windowStart, double windowLength,
+                                                                  NSArray<NSArray<NSDictionary *> *> *sources,
+                                                                  double (^eval)(double songTime)) {
+    if (!(windowLength > 0) || !eval) return nil;
+    NSMutableArray<NSNumber *> *fracs = [NSMutableArray arrayWithObjects:@0.0, @1.0, nil];
+    const int grid = 16;
+    for (int i = 1; i < grid; i++) {
+        [fracs addObject:@((double)i / (double)grid)];
+    }
+    for (NSArray<NSDictionary *> *pts in sources) {
+        for (NSDictionary *pt in pts) {
+            double x = ([pt[@"time"] doubleValue] - windowStart) / windowLength;
+            if (x > 0.0 && x < 1.0) [fracs addObject:@(x)];
+        }
+    }
+    [fracs sortUsingSelector:@selector(compare:)];
+    NSMutableArray<NSNumber *> *unique = [NSMutableArray arrayWithCapacity:fracs.count];
+    for (NSNumber *n in fracs) {
+        if (!unique.count || fabs(n.doubleValue - unique.lastObject.doubleValue) > 1e-4) {
+            [unique addObject:n];
+        }
+    }
+    NSMutableArray<SGAppleAutoMixCurveSegment *> *segments = [NSMutableArray array];
+    for (NSUInteger i = 0; i + 1 < unique.count; i++) {
+        double x0 = unique[i].doubleValue, x1 = unique[i + 1].doubleValue;
+        if (x1 - x0 <= 1e-6) continue;
+        double y0 = SGClamp(eval(windowStart + x0 * windowLength), 0.0, 1.0);
+        double y1 = SGClamp(eval(windowStart + x1 * windowLength), 0.0, 1.0);
+        if (segments.count) {
+            SGAppleAutoMixCurveSegment *prev = segments.lastObject;
+            double span = x1 - x0;
+            double prevSpan = prev.endPoint - prev.startPoint;
+            double slope = (y1 - y0) / span;
+            double prevSlope = prevSpan > 0 ? (prev.endValue - prev.startValue) / prevSpan : 0;
+            if (fabs(y0 - prev.endValue) < 1e-4 && fabs(slope - prevSlope) < 1e-3) {
+                segments[segments.count - 1] = [[SGAppleAutoMixCurveSegment alloc] initWithStartPoint:prev.startPoint
+                                                                                             endPoint:x1
+                                                                                           startValue:prev.startValue
+                                                                                             endValue:y1];
+                continue;
+            }
+        }
+        [segments addObject:[[SGAppleAutoMixCurveSegment alloc] initWithStartPoint:x0 endPoint:x1
+                                                                        startValue:y0 endValue:y1]];
+    }
+    return segments.count ? segments : nil;
+}
+
+static NSArray<SGAppleAutoMixCurveSegment *> *SGConstantCurve(double value) {
+    double v = SGClamp(value, 0.0, 1.0);
+    return @[[[SGAppleAutoMixCurveSegment alloc] initWithStartPoint:0.0 endPoint:1.0 startValue:v endValue:v]];
+}
+
+// Spotify 9.2.6 bipolar filter cutoff mapping (verified at 0x10759c310 & 0x1069f383c):
+//   [0.0, 0.5) = Low-Pass Filter (20 Hz -> 20 kHz log-scaled), 0.5 = neutral/bypass,
+//   (0.5, 1.0] = High-Pass Filter (20 Hz -> 20 kHz log-scaled).
+static double SGLogHzNorm(double hz) {
+    double clamped = SGClamp(hz, 20.0, 20000.0);
+    return SGClamp(log(clamped / 20.0) / log(1000.0), 0.0, 1.0);
+}
+
+static double SGLPFToSpotifyCutoff(double hz) {
+    return 0.5 * SGLogHzNorm(hz);
+}
+
+static double SGHPFToSpotifyCutoff(double hz) {
+    return 0.5 + 0.5 * SGLogHzNorm(hz);
+}
+
+// Secondary simultaneous HPF -> 3-band EQ low attenuation (40 Hz = 1.0 neutral, >= 450 Hz = 0.12 cut).
+static double SGHPFToSpotifyEqLow(double hz) {
+    if (hz <= 40.0) return 1.0;
+    double t = SGClamp(log(hz / 40.0) / log(450.0 / 40.0), 0.0, 1.0);
+    return 1.0 - 0.88 * t;
+}
+
+// Secondary simultaneous LPF -> 3-band EQ high attenuation (>= 12 kHz = 1.0 neutral, <= 800 Hz = 0.18 cut).
+static double SGLPFToSpotifyEqHigh(double hz) {
+    if (hz >= 12000.0) return 1.0;
+    double t = SGClamp(log(12000.0 / MAX(20.0, hz)) / log(12000.0 / 800.0), 0.0, 1.0);
+    return 1.0 - 0.82 * t;
+}
+
+typedef struct {
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong eqLow;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong eqMid;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong eqHigh;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong filterCutoff;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong filterResonance;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong echoSend;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong echoDryWet;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong echoDelayTime;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong echoFeedback;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbSend;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbDryWet;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbRoomSize;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbDecayTime;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbDamping;
+    NSArray<SGAppleAutoMixCurveSegment *> *__strong reverbBrightness;
+} SGSideEffectCurves;
+
+static void SGExtractSideEffects(NSDictionary *schedule, double windowStart, double windowSpan,
+                                 NSString *prefix, SGSideEffectCurves *outFX,
+                                 NSMutableArray<NSString *> *labels,
+                                 NSMutableDictionary<NSString *, NSString *> *meta,
+                                 NSString *metaSide) {
+    if (!schedule || !outFX || !(windowSpan > 0.05)) return;
+
+    // 1. Filters (Apple RemixFX filter A/B + standalone lp_cutoff_freq / hp_cutoff_freq).
+    NSArray<NSDictionary *> *faType = SGPoints(schedule, @"remixfx_filter_a_type");
+    NSArray<NSDictionary *> *faCut  = SGPoints(schedule, @"remixfx_filter_a_cutoff");
+    NSArray<NSDictionary *> *faRes  = SGPoints(schedule, @"remixfx_filter_a_resonance");
+    NSArray<NSDictionary *> *fbType = SGPoints(schedule, @"remixfx_filter_b_type");
+    NSArray<NSDictionary *> *fbCut  = SGPoints(schedule, @"remixfx_filter_b_cutoff");
+    NSArray<NSDictionary *> *fbRes  = SGPoints(schedule, @"remixfx_filter_b_resonance");
+    NSArray<NSDictionary *> *lpCut  = SGPoints(schedule, @"lp_cutoff_freq");
+    NSArray<NSDictionary *> *lpRes  = SGPoints(schedule, @"lp_reso");
+    NSArray<NSDictionary *> *hpCut  = SGPoints(schedule, @"hp_cutoff_freq");
+    NSArray<NSDictionary *> *hpRes  = SGPoints(schedule, @"hp_reso");
+
+    double midTime = windowStart + windowSpan * 0.5;
+    int typeA = faType.count ? (int)llround(SGEvaluatePoints(faType, midTime, 0.0)) : 0; // 0=LPF, 1=HPF
+    int typeB = fbType.count ? (int)llround(SGEvaluatePoints(fbType, midTime, 1.0)) : 1;
+
+    NSArray<NSDictionary *> *lpfCutPts = nil, *lpfResPts = nil;
+    NSArray<NSDictionary *> *hpfCutPts = nil, *hpfResPts = nil;
+    if (faCut.count) {
+        if (typeA == 1) { hpfCutPts = faCut; hpfResPts = faRes; }
+        else            { lpfCutPts = faCut; lpfResPts = faRes; }
+    }
+    if (fbCut.count) {
+        if (typeB == 1 && !hpfCutPts) { hpfCutPts = fbCut; hpfResPts = fbRes; }
+        else if (typeB == 0 && !lpfCutPts) { lpfCutPts = fbCut; lpfResPts = fbRes; }
+    }
+    if (!lpfCutPts && lpCut.count) { lpfCutPts = lpCut; lpfResPts = lpRes; }
+    if (!hpfCutPts && hpCut.count) { hpfCutPts = hpCut; hpfResPts = hpRes; }
+
+    double minLPF = 20000.0, maxHPF = 20.0;
+    for (int i = 0; i <= 16; i++) {
+        double t = windowStart + windowSpan * ((double)i / 16.0);
+        if (lpfCutPts.count) {
+            double hz = SGClamp(SGEvaluatePoints(lpfCutPts, t, 20000.0), 20.0, 20000.0);
+            if (hz < minLPF) minLPF = hz;
+        }
+        if (hpfCutPts.count) {
+            double hz = SGClamp(SGEvaluatePoints(hpfCutPts, t, 20.0), 20.0, 20000.0);
+            if (hz > maxHPF) maxHPF = hz;
+        }
+    }
+    BOOL lpfActive = lpfCutPts.count > 0 && minLPF < 15000.0;
+    BOOL hpfActive = hpfCutPts.count > 0 && maxHPF > 45.0;
+
+    if (lpfActive || hpfActive) {
+        double lpfDepth = lpfActive ? log2(20000.0 / MAX(20.0, minLPF)) : 0.0;
+        double hpfDepth = hpfActive ? log2(MAX(20.0, maxHPF) / 20.0) : 0.0;
+        BOOL primaryIsLPF = lpfActive && (!hpfActive || lpfDepth >= hpfDepth);
+        NSArray<NSDictionary *> *primaryCut = primaryIsLPF ? lpfCutPts : hpfCutPts;
+        NSArray<NSDictionary *> *primaryRes = primaryIsLPF ? lpfResPts : hpfResPts;
+
+        outFX->filterCutoff = SGSampleMappedCurve(windowStart, windowSpan, @[primaryCut], ^double(double t) {
+            double hz = SGEvaluatePoints(primaryCut, t, primaryIsLPF ? 20000.0 : 20.0);
+            return primaryIsLPF ? SGLPFToSpotifyCutoff(hz) : SGHPFToSpotifyCutoff(hz);
+        });
+        if (outFX->filterCutoff.count) {
+            [labels addObject:[prefix stringByAppendingString:primaryIsLPF ? @"LPF" : @"HPF"]];
+            if (primaryRes.count) {
+                double maxRes = 0.0;
+                for (int i = 0; i <= 16; i++) {
+                    double r = SGEvaluatePoints(primaryRes, windowStart + windowSpan * ((double)i / 16.0), 0.0);
+                    if (r > maxRes) maxRes = r;
+                }
+                if (maxRes > 0.02) {
+                    outFX->filterResonance = SGSampleMappedCurve(windowStart, windowSpan, @[primaryRes], ^double(double t) {
+                        return SGClamp(SGEvaluatePoints(primaryRes, t, 0.0) * 0.35, 0.0, 0.35);
+                    });
+                }
+            }
+        }
+        // When both LPF and HPF are active simultaneously, preserve the secondary spectral cut on 3-band EQ.
+        if (lpfActive && hpfActive) {
+            if (primaryIsLPF) {
+                outFX->eqLow = SGSampleMappedCurve(windowStart, windowSpan, @[hpfCutPts], ^double(double t) {
+                    return SGHPFToSpotifyEqLow(SGEvaluatePoints(hpfCutPts, t, 20.0));
+                });
+                if (outFX->eqLow.count) [labels addObject:[prefix stringByAppendingString:@"EqLow"]];
+            } else {
+                outFX->eqHigh = SGSampleMappedCurve(windowStart, windowSpan, @[lpfCutPts], ^double(double t) {
+                    return SGLPFToSpotifyEqHigh(SGEvaluatePoints(lpfCutPts, t, 20000.0));
+                });
+                if (outFX->eqHigh.count) [labels addObject:[prefix stringByAppendingString:@"EqHigh"]];
+            }
+        }
+    }
+
+    // 2. Direct Apple 3-band EQ automations (override/supplement if explicitly present).
+    NSArray<NSDictionary *> *eqLowPts  = SGPoints(schedule, @"eq_low_gain");
+    NSArray<NSDictionary *> *eqMidPts  = SGPoints(schedule, @"eq_mid_gain");
+    NSArray<NSDictionary *> *eqHighPts = SGPoints(schedule, @"eq_high_gain");
+    if (eqLowPts.count) {
+        outFX->eqLow = SGCurveSegments(eqLowPts, windowStart, windowSpan, 1.0, 1.0);
+        if (outFX->eqLow.count && ![labels containsObject:[prefix stringByAppendingString:@"EqLow"]]) {
+            [labels addObject:[prefix stringByAppendingString:@"EqLow"]];
+        }
+    }
+    if (eqMidPts.count) {
+        outFX->eqMid = SGCurveSegments(eqMidPts, windowStart, windowSpan, 1.0, 1.0);
+        if (outFX->eqMid.count) [labels addObject:[prefix stringByAppendingString:@"EqMid"]];
+    }
+    if (eqHighPts.count) {
+        outFX->eqHigh = SGCurveSegments(eqHighPts, windowStart, windowSpan, 1.0, 1.0);
+        if (outFX->eqHigh.count && ![labels containsObject:[prefix stringByAppendingString:@"EqHigh"]]) {
+            [labels addObject:[prefix stringByAppendingString:@"EqHigh"]];
+        }
+    }
+
+    // 3. Reverb (remixfx_reverb_{on,send,dry,wet,time,damping,brightness} or fx_reverb_dry_wet).
+    NSArray<NSDictionary *> *revOn   = SGPoints(schedule, @"remixfx_reverb_on");
+    NSArray<NSDictionary *> *revSend = SGPoints(schedule, @"remixfx_reverb_send");
+    NSArray<NSDictionary *> *revDry  = SGPoints(schedule, @"remixfx_reverb_dry");
+    NSArray<NSDictionary *> *revWet  = SGPoints(schedule, @"remixfx_reverb_wet");
+    NSArray<NSDictionary *> *revTime = SGPoints(schedule, @"remixfx_reverb_time");
+    NSArray<NSDictionary *> *revDamp = SGPoints(schedule, @"remixfx_reverb_damping");
+    NSArray<NSDictionary *> *revBrit = SGPoints(schedule, @"remixfx_reverb_brightness");
+    NSArray<NSDictionary *> *fxRevDW = SGPoints(schedule, @"fx_reverb_dry_wet");
+
+    if (revSend.count || revWet.count || fxRevDW.count) {
+        double (^evalRevSend)(double) = ^double(double t) {
+            BOOL on = revOn.count ? (SGEvaluatePoints(revOn, t, 0.0) >= 0.5) : YES;
+            if (!on) return 0.0;
+            double s = revSend.count ? SGEvaluatePoints(revSend, t, 0.0)
+                : (fxRevDW.count ? SGEvaluatePoints(fxRevDW, t, 0.0) : 1.0);
+            return SGClamp(s, 0.0, 0.85);
+        };
+        double (^evalRevDW)(double) = ^double(double t) {
+            if (revWet.count) {
+                double wet = MAX(0.0, SGEvaluatePoints(revWet, t, 0.0));
+                double dry = revDry.count ? MAX(0.0, SGEvaluatePoints(revDry, t, 1.0)) : 1.0;
+                double sum = dry + wet;
+                double dw = sum > 1e-4 ? (wet / sum) : 0.0;
+                return SGClamp(dw, 0.0, 0.65);
+            }
+            if (fxRevDW.count) return SGClamp(SGEvaluatePoints(fxRevDW, t, 0.0), 0.0, 0.65);
+            return 0.45;
+        };
+        double maxSend = 0.0, maxDW = 0.0;
+        for (int i = 0; i <= 16; i++) {
+            double t = windowStart + windowSpan * ((double)i / 16.0);
+            double s = evalRevSend(t), dw = evalRevDW(t);
+            if (s > maxSend) maxSend = s;
+            if (dw > maxDW) maxDW = dw;
+        }
+        if (maxSend > 0.02 && maxDW > 0.02) {
+            NSMutableArray *revSources = [NSMutableArray array];
+            if (revOn.count) [revSources addObject:revOn];
+            if (revSend.count) [revSources addObject:revSend];
+            if (revDry.count) [revSources addObject:revDry];
+            if (revWet.count) [revSources addObject:revWet];
+            if (fxRevDW.count) [revSources addObject:fxRevDW];
+            outFX->reverbSend = SGSampleMappedCurve(windowStart, windowSpan, revSources, evalRevSend);
+            outFX->reverbDryWet = SGSampleMappedCurve(windowStart, windowSpan, revSources, evalRevDW);
+            outFX->reverbRoomSize = SGConstantCurve(0.55);
+            if (revTime.count) {
+                outFX->reverbDecayTime = SGSampleMappedCurve(windowStart, windowSpan, @[revTime], ^double(double t) {
+                    double sec = SGEvaluatePoints(revTime, t, 3.0);
+                    return SGClamp((sec - 0.3) / 7.7, 0.15, 0.80);
+                });
+            } else {
+                outFX->reverbDecayTime = SGConstantCurve(0.45);
+            }
+            outFX->reverbDamping = revDamp.count
+                ? SGSampleMappedCurve(windowStart, windowSpan, @[revDamp], ^double(double t) {
+                    return SGClamp(SGEvaluatePoints(revDamp, t, 0.5), 0.1, 0.9);
+                }) : SGConstantCurve(0.50);
+            outFX->reverbBrightness = revBrit.count
+                ? SGSampleMappedCurve(windowStart, windowSpan, @[revBrit], ^double(double t) {
+                    return SGClamp(SGEvaluatePoints(revBrit, t, 0.55), 0.1, 0.9);
+                }) : SGConstantCurve(0.55);
+            [labels addObject:[prefix stringByAppendingString:@"Reverb"]];
+        }
+    }
+
+    // 4. Echo / Delay (remixfx_delay_{on,level,rate,feedback} or fx_delay_{dry_wet,delay_time,feedback}).
+    NSArray<NSDictionary *> *delOn   = SGPoints(schedule, @"remixfx_delay_on");
+    NSArray<NSDictionary *> *delLvl  = SGPoints(schedule, @"remixfx_delay_level");
+    NSArray<NSDictionary *> *delRate = SGPoints(schedule, @"remixfx_delay_rate");
+    NSArray<NSDictionary *> *delFb   = SGPoints(schedule, @"remixfx_delay_feedback");
+    NSArray<NSDictionary *> *fxDelDW = SGPoints(schedule, @"fx_delay_dry_wet");
+    NSArray<NSDictionary *> *fxDelTm = SGPoints(schedule, @"fx_delay_delay_time");
+    NSArray<NSDictionary *> *fxDelFb = SGPoints(schedule, @"fx_delay_feedback");
+
+    if (delLvl.count || fxDelDW.count) {
+        double (^evalEchoSend)(double) = ^double(double t) {
+            BOOL on = delOn.count ? (SGEvaluatePoints(delOn, t, 0.0) >= 0.5) : YES;
+            if (!on) return 0.0;
+            double v = delLvl.count ? SGEvaluatePoints(delLvl, t, 0.0) : SGEvaluatePoints(fxDelDW, t, 0.0);
+            return SGClamp(v, 0.0, 0.75);
+        };
+        double (^evalEchoDW)(double) = ^double(double t) {
+            BOOL on = delOn.count ? (SGEvaluatePoints(delOn, t, 0.0) >= 0.5) : YES;
+            if (!on) return 0.0;
+            double v = fxDelDW.count ? SGEvaluatePoints(fxDelDW, t, 0.0) : (SGEvaluatePoints(delLvl, t, 0.0) * 0.65);
+            return SGClamp(v, 0.0, 0.55);
+        };
+        double maxEcho = 0.0;
+        for (int i = 0; i <= 16; i++) {
+            double t = windowStart + windowSpan * ((double)i / 16.0);
+            double s = evalEchoSend(t);
+            if (s > maxEcho) maxEcho = s;
+        }
+        if (maxEcho > 0.02) {
+            NSMutableArray *delSources = [NSMutableArray array];
+            if (delOn.count) [delSources addObject:delOn];
+            if (delLvl.count) [delSources addObject:delLvl];
+            if (fxDelDW.count) [delSources addObject:fxDelDW];
+            outFX->echoSend = SGSampleMappedCurve(windowStart, windowSpan, delSources, evalEchoSend);
+            outFX->echoDryWet = SGSampleMappedCurve(windowStart, windowSpan, delSources, evalEchoDW);
+            NSArray<NSDictionary *> *timeSrc = fxDelTm.count ? fxDelTm : delRate;
+            outFX->echoDelayTime = timeSrc.count
+                ? SGSampleMappedCurve(windowStart, windowSpan, @[timeSrc], ^double(double t) {
+                    return SGClamp(SGEvaluatePoints(timeSrc, t, 0.45), 0.15, 0.85);
+                }) : SGConstantCurve(0.45);
+            NSArray<NSDictionary *> *fbSrc = fxDelFb.count ? fxDelFb : delFb;
+            outFX->echoFeedback = fbSrc.count
+                ? SGSampleMappedCurve(windowStart, windowSpan, @[fbSrc], ^double(double t) {
+                    return SGClamp(SGEvaluatePoints(fbSrc, t, 0.35), 0.0, 0.65);
+                }) : SGConstantCurve(0.35);
+            [labels addObject:[prefix stringByAppendingString:@"Echo"]];
+        }
+    }
+
+    // Also attach JSON curve strings into metadata dictionary for diagnostics/consumers.
+    void (^attachJSON)(NSArray<SGAppleAutoMixCurveSegment *> *, NSString *) = ^(NSArray<SGAppleAutoMixCurveSegment *> *segs, NSString *suffix) {
+        if (!segs.count) return;
+        NSString *json = SGCurveSegmentsJSON(segs);
+        if (json.length) meta[[NSString stringWithFormat:@"audio.fade_%@_%@_curves", metaSide, suffix]] = json;
+    };
+    attachJSON(outFX->eqLow, @"eq_low_gain");
+    attachJSON(outFX->eqMid, @"eq_mid_gain");
+    attachJSON(outFX->eqHigh, @"eq_high_gain");
+    attachJSON(outFX->filterCutoff, @"filter_cutoff");
+    attachJSON(outFX->filterResonance, @"filter_resonance");
+    attachJSON(outFX->echoSend, @"echo_send_level");
+    attachJSON(outFX->echoDryWet, @"echo_dry_wet");
+    attachJSON(outFX->echoDelayTime, @"echo_delay_time");
+    attachJSON(outFX->echoFeedback, @"echo_feedback");
+    attachJSON(outFX->reverbSend, @"reverb_send_level");
+    attachJSON(outFX->reverbDryWet, @"reverb_dry_wet");
+    attachJSON(outFX->reverbRoomSize, @"reverb_room_size");
+    attachJSON(outFX->reverbDecayTime, @"reverb_decay_time");
+    attachJSON(outFX->reverbDamping, @"reverb_damping");
+    attachJSON(outFX->reverbBrightness, @"reverb_brightness");
+}
+
+static NSUInteger SGCountSideFXSlots(const SGSideEffectCurves *fx) {
+    NSUInteger n = 0;
+    if (fx->eqLow.count) n++;
+    if (fx->eqMid.count) n++;
+    if (fx->eqHigh.count) n++;
+    if (fx->filterCutoff.count) n++;
+    if (fx->filterResonance.count) n++;
+    if (fx->echoSend.count) n++;
+    if (fx->echoDryWet.count) n++;
+    if (fx->echoDelayTime.count) n++;
+    if (fx->echoFeedback.count) n++;
+    if (fx->reverbSend.count) n++;
+    if (fx->reverbDryWet.count) n++;
+    if (fx->reverbRoomSize.count) n++;
+    if (fx->reverbDecayTime.count) n++;
+    if (fx->reverbDamping.count) n++;
+    if (fx->reverbBrightness.count) n++;
+    return n;
+}
+
 static NSString *SGMilliseconds(int64_t ms) {
     return [NSString stringWithFormat:@"%lld", (long long)ms];
 }
@@ -536,6 +954,11 @@ SGAppleAutoMixPlanData *SGAppleAutoMixPlanFromTransition(NSDictionary *transitio
         incoming[@"automix.fade_in_cuepoint.tempo"] = toTempo;
     }
 
+    SGSideEffectCurves outFX = {0}, inFX = {0};
+    NSMutableArray<NSString *> *effectLabels = [NSMutableArray array];
+    SGExtractSideEffects(outSchedule, outStart, outSpan, @"out", &outFX, effectLabels, outgoing, @"out");
+    SGExtractSideEffects(inSchedule, inStart, inSpan, @"in", &inFX, effectLabels, incoming, @"in");
+
     SGAppleAutoMixPlanData *plan = [SGAppleAutoMixPlanData new];
     plan.outStartMs = outStartMs;
     plan.outDurationMs = outDurationMs;
@@ -547,6 +970,38 @@ SGAppleAutoMixPlanData *SGAppleAutoMixPlanFromTransition(NSDictionary *transitio
     plan.speedRatio = effectiveRatio;
     plan.outGainCurves = outCurves;
     plan.inGainCurves = inCurves;
+    plan.outEqLowCurves = outFX.eqLow;
+    plan.outEqMidCurves = outFX.eqMid;
+    plan.outEqHighCurves = outFX.eqHigh;
+    plan.outFilterCutoffCurves = outFX.filterCutoff;
+    plan.outFilterResonanceCurves = outFX.filterResonance;
+    plan.outEchoSendCurves = outFX.echoSend;
+    plan.outEchoDryWetCurves = outFX.echoDryWet;
+    plan.outEchoDelayTimeCurves = outFX.echoDelayTime;
+    plan.outEchoFeedbackCurves = outFX.echoFeedback;
+    plan.outReverbSendCurves = outFX.reverbSend;
+    plan.outReverbDryWetCurves = outFX.reverbDryWet;
+    plan.outReverbRoomSizeCurves = outFX.reverbRoomSize;
+    plan.outReverbDecayTimeCurves = outFX.reverbDecayTime;
+    plan.outReverbDampingCurves = outFX.reverbDamping;
+    plan.outReverbBrightnessCurves = outFX.reverbBrightness;
+    plan.inEqLowCurves = inFX.eqLow;
+    plan.inEqMidCurves = inFX.eqMid;
+    plan.inEqHighCurves = inFX.eqHigh;
+    plan.inFilterCutoffCurves = inFX.filterCutoff;
+    plan.inFilterResonanceCurves = inFX.filterResonance;
+    plan.inEchoSendCurves = inFX.echoSend;
+    plan.inEchoDryWetCurves = inFX.echoDryWet;
+    plan.inEchoDelayTimeCurves = inFX.echoDelayTime;
+    plan.inEchoFeedbackCurves = inFX.echoFeedback;
+    plan.inReverbSendCurves = inFX.reverbSend;
+    plan.inReverbDryWetCurves = inFX.reverbDryWet;
+    plan.inReverbRoomSizeCurves = inFX.reverbRoomSize;
+    plan.inReverbDecayTimeCurves = inFX.reverbDecayTime;
+    plan.inReverbDampingCurves = inFX.reverbDamping;
+    plan.inReverbBrightnessCurves = inFX.reverbBrightness;
+    plan.effectCurveSlotCount = SGCountSideFXSlots(&outFX) + SGCountSideFXSlots(&inFX);
+    plan.activeEffectLabels = effectLabels;
     plan.speedPoints = speedPoints;
     plan.outgoingMetadata = outgoing;
     plan.incomingMetadata = incoming;
@@ -580,30 +1035,117 @@ NSString *SGAppleAutoMixSpeedAutomationJSON(NSDictionary *incoming, double speed
     return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
 }
 
-double SGAppleAutoMixBPMFromAnalysis(NSString *analysisJSON) {
-    if (![analysisJSON isKindOfClass:NSString.class] || !analysisJSON.length) return 0;
+static NSInteger SGPitchClassFromTonic(id rawTonic) {
+    if (![rawTonic isKindOfClass:NSString.class]) return -1;
+    NSString *s = [[(NSString *)rawTonic stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] uppercaseString];
+    s = [s stringByReplacingOccurrencesOfString:@"♯" withString:@"#"];
+    s = [s stringByReplacingOccurrencesOfString:@"♭" withString:@"B"];
+    if (!s.length) return -1;
+    static NSDictionary<NSString *, NSNumber *> *map;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        map = @{
+            @"C": @0, @"B#": @0,
+            @"C#": @1, @"DB": @1,
+            @"D": @2,
+            @"D#": @3, @"EB": @3,
+            @"E": @4, @"FB": @4,
+            @"F": @5, @"E#": @5,
+            @"F#": @6, @"GB": @6,
+            @"G": @7,
+            @"G#": @8, @"AB": @8,
+            @"A": @9,
+            @"A#": @10, @"BB": @10,
+            @"B": @11, @"CB": @11,
+        };
+    });
+    NSNumber *n = map[s];
+    return n ? n.integerValue : -1;
+}
+
+static NSInteger SGModeFromString(id rawMode) {
+    if (![rawMode isKindOfClass:NSString.class]) return -1;
+    NSString *s = [(NSString *)rawMode lowercaseString];
+    if ([s isEqualToString:@"major"] || [s isEqualToString:@"maj"]) return 1;
+    if ([s isEqualToString:@"minor"] || [s isEqualToString:@"min"]) return 0;
+    return -1;
+}
+
+static double SGAttributeMainScalar(id value) {
+    if ([value isKindOfClass:NSDictionary.class]) {
+        NSDictionary *d = value;
+        for (NSString *k in @[@"main", @"ending", @"beginning"]) {
+            double v = SGDouble(d[k], NAN);
+            if (isfinite(v)) return v;
+        }
+        return NAN;
+    }
+    return SGDouble(value, NAN);
+}
+
+NSDictionary<NSString *, NSNumber *> *SGAppleAutoMixFeaturesFromAnalysis(NSString *analysisJSON) {
+    if (![analysisJSON isKindOfClass:NSString.class] || !analysisJSON.length) return nil;
     NSData *data = [analysisJSON dataUsingEncoding:NSUTF8StringEncoding];
     id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![root isKindOfClass:NSDictionary.class]) return 0;
+    if (![root isKindOfClass:NSDictionary.class]) return nil;
     NSDictionary *payload = root[@"musicKit"][@"_0"];
-    NSDictionary *attributes = payload[@"audioAnalysis"][@"attributes"];
-    id bpm = attributes[@"bpm"];
-    if ([bpm isKindOfClass:NSDictionary.class]) {
-        for (NSString *key in @[@"main", @"beginning", @"ending"]) {
-            double value = SGDouble(bpm[key], 0);
-            if (isfinite(value) && value > 0) return value;
+    if (![payload isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *attributes = [payload[@"audioAnalysis"] isKindOfClass:NSDictionary.class]
+        ? payload[@"audioAnalysis"][@"attributes"] : nil;
+    double bpmMain = 0, bpmOut = 0, bpmIn = 0;
+    if ([attributes isKindOfClass:NSDictionary.class] && [attributes[@"bpm"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *bpm = attributes[@"bpm"];
+        bpmMain = SGDouble(bpm[@"main"], 0);
+        bpmOut = SGDouble(bpm[@"ending"], 0);
+        bpmIn = SGDouble(bpm[@"beginning"], 0);
+    }
+    if (!(bpmMain >= 30.0 && bpmMain <= 300.0)) bpmMain = 0;
+    if (!(bpmOut >= 30.0 && bpmOut <= 300.0)) bpmOut = bpmMain > 0 ? bpmMain : bpmIn;
+    if (!(bpmIn >= 30.0 && bpmIn <= 300.0)) bpmIn = bpmMain > 0 ? bpmMain : bpmOut;
+    if (!(bpmOut > 0)) {
+        NSDictionary *flexAttrs = [payload[@"flexAnalysis"] isKindOfClass:NSDictionary.class]
+            ? payload[@"flexAnalysis"][@"attributes"] : nil;
+        NSDictionary *visualTempo = [flexAttrs isKindOfClass:NSDictionary.class] ? flexAttrs[@"visualTempo"] : nil;
+        NSArray *values = [visualTempo isKindOfClass:NSDictionary.class] ? visualTempo[@"value"] : nil;
+        if ([values isKindOfClass:NSArray.class] && values.count) {
+            double barRate = SGDouble(values.firstObject, 0);
+            if (isfinite(barRate) && barRate >= 15.0 && barRate <= 60.0) {
+                bpmMain = bpmOut = bpmIn = round(barRate * 40.0) / 10.0;
+            }
         }
     }
-    // Newer Apple Music catalog entries sometimes omit audioAnalysis.bpm while still providing
-    // flexAnalysis.visualTempo (bars per minute, i.e. BPM / 4).
-    NSDictionary *flexAttrs = payload[@"flexAnalysis"][@"attributes"];
-    NSDictionary *visualTempo = [flexAttrs isKindOfClass:NSDictionary.class] ? flexAttrs[@"visualTempo"] : nil;
-    NSArray *values = [visualTempo isKindOfClass:NSDictionary.class] ? visualTempo[@"value"] : nil;
-    if ([values isKindOfClass:NSArray.class] && values.count) {
-        double barRate = SGDouble(values.firstObject, 0);
-        if (isfinite(barRate) && barRate >= 15.0 && barRate <= 60.0) {
-            return round(barRate * 40.0) / 10.0;
+    if (!(bpmOut >= 30.0 && bpmOut <= 300.0)) return nil;
+    if (!(bpmIn >= 30.0 && bpmIn <= 300.0)) bpmIn = bpmOut;
+
+    NSMutableDictionary<NSString *, NSNumber *> *out = [NSMutableDictionary dictionary];
+    out[@"bpm"] = @(bpmMain > 0 ? bpmMain : bpmOut);
+    out[@"fadeOutBPM"] = @(bpmOut);
+    out[@"fadeInBPM"] = @(bpmIn);
+
+    if ([attributes isKindOfClass:NSDictionary.class]) {
+        NSDictionary *keyObj = [attributes[@"key"] isKindOfClass:NSDictionary.class] ? attributes[@"key"] : nil;
+        if (keyObj) {
+            for (NSString *slot in @[@"main", @"ending", @"beginning"]) {
+                NSDictionary *k = [keyObj[slot] isKindOfClass:NSDictionary.class] ? keyObj[slot] : nil;
+                if (!k) continue;
+                NSInteger pc = SGPitchClassFromTonic(k[@"tonic"]);
+                NSInteger mode = SGModeFromString(k[@"mode"]);
+                if (pc >= 0 && (mode == 0 || mode == 1)) {
+                    out[@"key"] = @(pc);
+                    out[@"mode"] = @(mode);
+                    break;
+                }
+            }
         }
+        double energy = SGAttributeMainScalar(attributes[@"energy"]);
+        if (isfinite(energy) && energy >= 0.0 && energy <= 1.0) out[@"energy"] = @(energy);
+        double dance = SGAttributeMainScalar(attributes[@"danceability"]);
+        if (isfinite(dance) && dance >= 0.0 && dance <= 1.0) out[@"danceability"] = @(dance);
     }
-    return 0;
+    return out;
+}
+
+double SGAppleAutoMixBPMFromAnalysis(NSString *analysisJSON) {
+    NSDictionary<NSString *, NSNumber *> *feat = SGAppleAutoMixFeaturesFromAnalysis(analysisJSON);
+    return feat ? [feat[@"bpm"] doubleValue] : 0;
 }
