@@ -222,6 +222,10 @@ UIViewController *SGRHomeSettingsPage(void) {
     SGModRow *glass = SGSwitchRow(SGL(@"settings.home.shortcut_glass.title", @"Glass shortcuts"), SGL(@"settings.home.shortcut_glass.subtitle", @"The shortcuts as tinted glass pills with bold names"), SGRKeyHomeShortcutGlass);
     // Unset, the switch is what the Home look is.
     glass.readSwitch = ^BOOL { return SGRHomeShortcutGlassStored(); };
+    glass.defaultOn = SGEnabled(SGRKeyHomeLook);
+    SGModRow *legacyGlass = SGOptionRow(SGL(@"settings.home.legacy_glass.title", @"Legacy Glass"),
+                                        SGL(@"settings.home.legacy_glass.subtitle", @"Use the earlier liquid-glass shortcut bubbles"), SGRKeyHomeLegacyGlass);
+    legacyGlass.waitsOn = SGRKeyHomeShortcutGlass;
     SGModRow *topPicks = SGRHomeTopPicksRow();
     topPicks.waitsOn = SGRKeyHomeLook;
     from.waitsOn = SGRKeyHomeTopPicks;
@@ -252,7 +256,7 @@ UIViewController *SGRHomeSettingsPage(void) {
     for (SGModRow *row in [@[look, topPicks] arrayByAddingObjectsFromArray:onHome]) names[row.key] = row.title;
 
     return SGRPagePreviewPage(SGL(@"settings.home.title", @"Home"), homePreview(shelves, names), SGRestartNote, @[
-        SGNotedSection(nil, @[look, glass, topPicks, from, colour, heading],
+        SGNotedSection(nil, @[look, glass, legacyGlass, topPicks, from, colour, heading],
                        SGL(@"settings.home.top_picks_missing.note", @"A shelf Home does not show today leaves Top picks off until it is back.")),
         SGSection(SGL(@"settings.home.on_home.header", @"On Home"), onHome),
         SGNotedSection(SGL(@"settings.home.shelves.header", @"Shelves"), rows, SGL(@"settings.home.shelves.note", @"The shelves Home has shown in the last 30 days. A shelf is known by its heading, so one "

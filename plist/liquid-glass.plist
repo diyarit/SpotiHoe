@@ -44,5 +44,9 @@
 	</dict>
 	<key>NSMotionUsageDescription</key>
 	<string>AirPods gestures and Spatial voice read how your head moves, so a double nod can like a song, a shake can skip it, and Karaoke's voice can stay in front of you as you turn.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Connect to an iDotMatrix display and stream the current Spotify album artwork over Bluetooth.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Connect to an iDotMatrix display and stream the current Spotify album artwork.</string>
 </dict>
 </plist>

@@ -19,6 +19,7 @@
 // How far the cover sits in from the tile's top, bottom and leading edges, and its corners there (the reference's
 // 37pt covers at 5pt in, with corners of about 6).
 static const CGFloat kInset = 5, kCoverRadius = 6, kCoverRadiusBefore = 4;   // Before: with the shortcuts' glass off.
+static const CGFloat kLegacyInset = 6, kLegacyCoverRadius = 11, kLegacyPillRadius = 18;
 const CGFloat SGRHomeTileRadius = 14;
 // The glass rim: a hairline of white around the tile, lit at the top and bottom edges and faint along the sides,
 // as the reference's pills are (brightness 178 over a fill of 65 in the first pixel row, none at the sides).
@@ -42,12 +43,17 @@ static UIColor *untinted(void) {
     return color;
 }
 
+static BOOL legacyGlass(void) {
+    return SGRHomeShortcutGlass() && SGFlag(SGRKeyHomeLegacyGlass, NO);
+}
+
 // With the shortcuts' glass, the tinted surface lets the page show through it a little (the white title still stands
 // well over 4.5:1 on it over Home's dark page); without, it stays solid.
 static const CGFloat kGlassSurfaceAlpha = 0.72;
 
 static UIColor *surfaceColor(UIColor *color) {
     color = color ?: untinted();
+    if (legacyGlass()) return color;
     return SGRHomeShortcutGlass() ? [color colorWithAlphaComponent:kGlassSurfaceAlpha] : color;
 }
 
@@ -86,7 +92,26 @@ static UIView *surfaceIn(UIView *tile, UIView *fill) {
         else [tile insertSubview:surface atIndex:0];
     }
     if (!CGRectEqualToRect(surface.frame, tile.bounds)) surface.frame = tile.bounds;
-    if (SGRHomeShortcutGlass()) rim(surface);
+    if (legacyGlass()) {
+        CALayer *layer = surface.layer;
+        CGFloat radius = MIN(kLegacyPillRadius, tile.bounds.size.height / 2);
+        if (layer.cornerRadius != radius) layer.cornerRadius = radius;
+        if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
+        layer.masksToBounds = YES;
+        layer.borderWidth = 1;
+        layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+        CAGradientLayer *sheen = nil;
+        for (CALayer *sub in layer.sublayers) if ([sub isKindOfClass:CAGradientLayer.class]) sheen = (CAGradientLayer *)sub;
+        if (!sheen) {
+            sheen = [CAGradientLayer layer];
+            sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.20].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.02].CGColor,
+                             (id)[UIColor colorWithWhite:0 alpha:0.18].CGColor];
+            [layer addSublayer:sheen];
+        }
+        if (!CGRectEqualToRect(sheen.frame, surface.bounds)) sheen.frame = surface.bounds;
+    } else if (SGRHomeShortcutGlass()) {
+        rim(surface);
+    }
     return surface;
 }
 
@@ -119,13 +144,14 @@ static void rim(UIView *surface) {
 // row moved in by what that took off its trailing side.
 static void inset(UIView *square) {
     CGFloat side = square.bounds.size.height;
-    if (side <= kInset * 4) return;
-    CGFloat scale = (side - kInset * 2) / side;
+    CGFloat inset = legacyGlass() ? kLegacyInset : kInset;
+    if (side <= inset * 4) return;
+    CGFloat scale = (side - inset * 2) / side;
     CGAffineTransform shrink = CGAffineTransformMakeScale(scale, scale);
     if (!CGAffineTransformEqualToTransform(square.transform, shrink)) square.transform = shrink;
     CALayer *layer = square.layer;
     // The radius is drawn scaled with the square.
-    CGFloat radius = (SGRHomeShortcutGlass() ? kCoverRadius : kCoverRadiusBefore) / scale;
+    CGFloat radius = (legacyGlass() ? kLegacyCoverRadius : SGRHomeShortcutGlass() ? kCoverRadius : kCoverRadiusBefore) / scale;
     if (layer.cornerRadius != radius) layer.cornerRadius = radius;
     if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
     if (!layer.masksToBounds) layer.masksToBounds = YES;
@@ -139,6 +165,14 @@ static void inset(UIView *square) {
         }
         if (after && !CGAffineTransformEqualToTransform(sibling.transform, follow)) sibling.transform = follow;
     }
+}
+
+static UIColor *legacyVivid(UIColor *color) {
+    if (!color) return [UIColor colorWithWhite:1 alpha:0.14];
+    CGFloat hue, saturation, brightness, alpha;
+    if (![color getHue:&hue saturation:&saturation brightness:&brightness alpha:&alpha]) return color;
+    brightness = MIN(0.6, MAX(brightness, 0.12) * 3.2);
+    return [UIColor colorWithHue:hue saturation:MIN(1, saturation * 1.15) brightness:brightness alpha:0.62];
 }
 
 // The title in semibold on up to two lines, a label of the Kit's own over Spotify's one, which goes transparent
@@ -206,7 +240,7 @@ void SGRHomeUnstyleTile(UIView *button) {
 }
 
 static void tint(UIView *tile, UIView *surface, UIColor *color, BOOL animated) {
-    color = surfaceColor(color);
+    color = legacyGlass() ? legacyVivid(color) : surfaceColor(color);
     if ([surface.backgroundColor isEqual:color]) return;
     if (!animated || !tile.window) {
         surface.backgroundColor = color;
@@ -222,7 +256,7 @@ static void refresh(UIView *tile) {
     if (!cover || !square || square.bounds.size.width < 20 || tile.bounds.size.width <= square.bounds.size.width) return;
     UIView *surface = surfaceIn(tile, parts.fill);
     inset(square);
-    if (SGRHomeShortcutGlass()) retitle(tile);
+    if (SGRHomeShortcutGlass() && !legacyGlass()) retitle(tile);
 
     UIImage *image = cover.image;
     if (!image) {
@@ -234,7 +268,7 @@ static void refresh(UIView *tile) {
     objc_setAssociatedObject(tile, &kShownKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     __weak UIView *weakTile = tile;
-    SGRHomeTintForCover(image, SGRHomeShortcutGlass(), ^(UIColor *color) {
+    SGRHomeTintForCover(image, SGRHomeShortcutGlass() && !legacyGlass(), ^(UIColor *color) {
         UIView *strongTile = weakTile;
         // A tile reused for another cover in the meantime has asked for that one.
         if (!strongTile || objc_getAssociatedObject(strongTile, &kShownKey) != image) return;
