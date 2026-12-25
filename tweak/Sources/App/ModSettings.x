@@ -27,6 +27,7 @@
 #import "Shared/AutoMix/AutoMix.h"
 #import "Shared/LiveActivity/LiveActivity.h"
 #import "Shared/ListeningStats/ListeningStats.h"
+#import "Shared/Matrix/MatrixDisplay.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Player/PlayerSettings.h"
 #import "Shared/Player/DJQueue.h"
@@ -360,7 +361,11 @@ static UIViewController *modSettingsPage(void) {
         if (controls) return tabs ? SGL(@"settings.vibrations.controls_tabs", @"Controls & tab bar taps") : SGL(@"settings.vibrations.controls.title", @"Controls");
         return tabs ? SGL(@"settings.vibrations.tabs.title", @"Tab bar taps") : onOff(NO);
     };
-    [outside addObjectsFromArray:@[pip, airpods, vibrations]];
+    SGModRow *matrix = foundBy(pageRow(@"iDotMatrix", @"dot.radiowaves.left.and.right", UIColor.systemMintColor, ^UIViewController *{ return SGMatrixSettingsPage(); }),
+        namedFor(@"idotmatrix"), @"iPixel Bluetooth display album artwork");
+    matrix.subtitle = SGL(@"settings.matrix.subtitle", @"Stream album artwork to a Bluetooth display");
+    matrix.value = ^NSString *{ return SGMatrixSelectedDisplayName() ?: SGL(@"settings.matrix.not_selected", @"Not selected"); };
+    [outside addObjectsFromArray:@[pip, airpods, vibrations, matrix]];
     [sections addObject:SGSection(SGL(@"settings.main.outside.header", @"Outside Spotify & devices"), outside)];
     SGModRow *adsRow = foundBy(pageRow(SGL(@"settings.main.premium_ads_privacy.title", @"Premium, ads & privacy"), @"hand.raised.fill", UIColor.systemBlueColor, ^UIViewController *{ return SGAdsSettingsPage(); }),
             namedFor(@"ads"), SGL(@"settings.search.premium_ads_privacy.keywords", @"ads adverts block telemetry tracking privacy sponsors"));

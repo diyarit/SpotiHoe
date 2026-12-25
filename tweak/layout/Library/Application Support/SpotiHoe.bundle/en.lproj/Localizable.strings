@@ -1449,6 +1449,8 @@
 "settings.home.hide_friday.title" = "Hide Friday shelves";
 "settings.home.keep_title.subtitle" = "The title, the avatar and the pill stay at the top as Home scrolls under them";
 "settings.home.keep_title.title" = "Title stays on scroll";
+"settings.home.legacy_glass.subtitle" = "Use the earlier liquid-glass shortcut bubbles";
+"settings.home.legacy_glass.title" = "Legacy Glass";
 "settings.home.library.denser_rows.title" = "Denser rows";
 "settings.home.library.header" = "Library";
 "settings.home.library.library_pro.title" = "Library Pro";
@@ -2346,6 +2348,32 @@
 "settings.main.tabbar.title" = "Tab bar";
 "settings.main.vibrations.title" = "Vibrations";
 "settings.main.wireguard.title" = "WireGuard & proxy";
+
+"settings.matrix.adjustments.footer" = "Matches the OpenMatrix cover crop and post-processing controls.";
+"settings.matrix.choose.subtitle" = "Scan for an iDotMatrix or iPixel device";
+"settings.matrix.choose.title" = "Choose display";
+"settings.matrix.choose_display.title" = "Choose a display";
+"settings.matrix.contrast.subtitle" = "OpenMatrix-style tonal contrast";
+"settings.matrix.contrast.title" = "Contrast";
+"settings.matrix.mirror.subtitle" = "Flip the album artwork horizontally";
+"settings.matrix.mirror.title" = "Mirror horizontally";
+"settings.matrix.no_displays.message" = "Turn on the iDotMatrix display and scan again.";
+"settings.matrix.no_displays.title" = "No displays found";
+"settings.matrix.none_selected" = "None selected";
+"settings.matrix.not_selected" = "Not selected";
+"settings.matrix.orientation.title" = "Orientation";
+"settings.matrix.saturation.subtitle" = "OpenMatrix-style colour boost";
+"settings.matrix.saturation.title" = "Saturation boost";
+"settings.matrix.section.adjustments" = "Image adjustments";
+"settings.matrix.section.display" = "Display";
+"settings.matrix.selected.title" = "Selected display";
+"settings.matrix.send.subtitle" = "Update the display from the track playing now";
+"settings.matrix.send.title" = "Send current artwork";
+"settings.matrix.sharpness.subtitle" = "Neighbour-based edge enhancement";
+"settings.matrix.sharpness.title" = "Sharpness";
+"settings.matrix.stream.subtitle" = "Send Spotify's current cover to an iDotMatrix display";
+"settings.matrix.stream.title" = "Stream album artwork";
+"settings.matrix.subtitle" = "Stream album artwork to a Bluetooth display";
 
 "settings.mod.backup.action.import_and_restart" = "Import and restart";
 "settings.mod.backup.import_confirm.alert.message" = "Your settings are replaced by the file's, exported from version %@. Anything it does not have goes back to its default, except audio presets: the file's are added, replacing any of the same name, and yours stay. Spotify restarts.";

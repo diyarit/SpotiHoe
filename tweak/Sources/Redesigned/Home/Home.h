@@ -37,6 +37,7 @@ BOOL SGRHomeLook(void);
 // whoever had the look off keeps the plain shortcuts. SGRHomeShortcutGlass is read at launch; ...Stored as it is now,
 // for the settings page.
 #define SGRKeyHomeShortcutGlass @"spotihoe.redesign.home.shortcutGlass"
+#define SGRKeyHomeLegacyGlass @"spotihoe.redesign.home.legacyGlass"
 BOOL SGRHomeShortcutGlass(void);
 BOOL SGRHomeShortcutGlassStored(void);
 // Top picks (HomeTopPicks.x): the shelf nearest the top drawn large above the shortcuts. On until switched off.
