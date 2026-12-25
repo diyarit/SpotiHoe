@@ -3229,8 +3229,10 @@
 "settings.pixie.track.native_status" = "Read this track's native offline status";
 "settings.pixie.track.no_transport_replied" = "No available core transport replied to GetItems. No download command was sent. Details of the tested transports have been saved.";
 "settings.pixie.track.not_started" = "No download started";
+"settings.pixie.track.offline_not_enabled" = "Offline listening is not enabled on this copy, so Spotify will not start the download. Enable offline listening, then try again.";
 "settings.pixie.track.preparing_native" = "Preparing the native download manager";
 "settings.pixie.track.queued" = "Track queued in Spotify";
+"settings.pixie.track.queued_not_started" = "Spotify queued the track, but it did not start downloading within 45 seconds. Enable offline listening on this copy if it is not already on, then try again.";
 "settings.pixie.track.requesting_download_format" = "Requesting “%@” for Spotify offline storage.";
 "settings.pixie.track.row_not_received" = "not received";
 "settings.pixie.track.start_not_confirmed_format" = "The download start is not confirmed. The offline core reported %@ (%@). This is a global downloader event; it has been saved in the report.";

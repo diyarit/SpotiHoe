@@ -981,9 +981,15 @@ static void light(UITableViewCell *cell, NSTimeInterval hold, NSTimeInterval fad
     if (_footer) SGFitNote(self.tableView, _footer, 16, 24);
 }
 
+static void SGUnclipCustomCell(UITableViewCell *cell);
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     SGInsetForBars(self.tableView);
+    for (UITableViewCell *cell in self.tableView.visibleCells) {
+        NSIndexPath *path = [self.tableView indexPathForCell:cell];
+        if (path && [self rowAt:path].customView) SGUnclipCustomCell(cell);
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -1104,6 +1110,20 @@ static BOOL sameText(NSString *a, NSString *b) {
     return footer && ![self isEmpty:section] ? SGSectionFooterHeight(table, footer) : CGFLOAT_MIN;
 }
 
+// Inset grouped rows clip to the section's corner. The dashboard tile sits in that top corner, so the
+// clip cuts the tile's own rounded corner. Custom rows draw their own shapes and stay unclipped.
+static void SGUnclipCustomCell(UITableViewCell *cell) {
+    cell.clipsToBounds = NO;
+    cell.layer.masksToBounds = NO;
+    cell.contentView.clipsToBounds = NO;
+    cell.contentView.layer.masksToBounds = NO;
+    if (@available(iOS 26.0, *)) {
+        UICornerConfiguration *square = [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:0]];
+        cell.cornerConfiguration = square;
+        cell.contentView.cornerConfiguration = square;
+    }
+}
+
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     SGModRow *row = [self rowAt:path];
     if (row.customView) {
@@ -1124,6 +1144,7 @@ static BOOL sameText(NSString *a, NSString *b) {
         }
         view.frame = cell.contentView.bounds;
         view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        SGUnclipCustomCell(cell);
         return cell;
     }
     if (row.number) {
@@ -1201,6 +1222,7 @@ static BOOL sameText(NSString *a, NSString *b) {
 - (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
     if ([self rowAt:path].customView) {
         for (UIView *sub in cell.subviews) if ([NSStringFromClass(sub.class) containsString:@"Separator"]) sub.hidden = YES;
+        SGUnclipCustomCell(cell);
     }
 }
 

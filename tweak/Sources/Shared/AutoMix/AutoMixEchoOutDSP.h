@@ -6,4 +6,5 @@ void SGAutoMixEchoOutDSPOnTrackSwitch(void);
 void SGAutoMixEchoOutDSPDisarm(void);
 void SGAutoMixEchoOutDSPCancelPending(void);
 BOOL SGAutoMixEchoOutDSPIsTailing(void);
+BOOL SGAutoMixEchoOutDSPIsArmed(void);
 NSString *SGAutoMixEchoOutDSPStatus(void);

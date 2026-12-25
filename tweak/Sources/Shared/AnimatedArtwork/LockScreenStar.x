@@ -83,7 +83,7 @@ static void arm(void) {
     if (!enabled && sg_like && self == sg_like) {
         static int told;
         if (told++ < 3) SGLog(@"lock star: Spotify turned the like command off, kept on");
-        enabled = YES;
+        return;
     }
     %orig(enabled);
 }

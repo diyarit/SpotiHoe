@@ -65,6 +65,7 @@ _Atomic uint32_t gSGCoreAutomixBypassCount;
 
 static _Atomic uint32_t gCoreActive;
 static _Atomic uint32_t gCoreHasPlans;
+static _Atomic uint32_t gCoreSkipHold;
 static _Atomic uint32_t gCoreCurveEffects = 1;
 static _Atomic uint32_t gCorePredicateAllowCount;
 static _Atomic uint32_t gCoreStateInjectCount;
@@ -123,6 +124,14 @@ void SGAppleAutoMixCoreNotifyPlanAvailability(BOOL hasPlans) {
 void SGAppleAutoMixCoreSetActive(BOOL active) {
     atomic_store_explicit(&gCoreActive, active ? 1u : 0u, memory_order_relaxed);
     sg_core_update_bypass_flag();
+}
+
+void SGAppleAutoMixCoreHoldSkip(BOOL hold) {
+    atomic_store_explicit(&gCoreSkipHold, hold ? 1u : 0u, memory_order_relaxed);
+}
+
+BOOL SGAppleAutoMixCoreSkipHeld(void) {
+    return atomic_load_explicit(&gCoreSkipHold, memory_order_relaxed) != 0;
 }
 
 void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled) {
@@ -311,6 +320,7 @@ __attribute__((used)) void *sg_core_state_hook(void *self, uintptr_t lr) {
     if (lr != gCoreSlide + kCallSiteStateLR) return orig;
     if (!atomic_load_explicit(&gCoreActive, memory_order_relaxed)) return orig;
     if (!atomic_load_explicit(&gCoreHasPlans, memory_order_relaxed)) return orig;
+    if (atomic_load_explicit(&gCoreSkipHold, memory_order_relaxed)) return orig;
     // Each AutomixAuto pass calls state (+0x68) once before walking every track pair, so
     // clearing gInjectedPairs here keeps it synchronized with the current live timeline.
     @autoreleasepool { sg_injected_clear(); }
@@ -325,6 +335,7 @@ __attribute__((used)) void *sg_core_map_hook(void *self, uintptr_t lr, void *out
     if (lr != gCoreSlide + kCallSiteMapLR) return gOrigMap(self);
     if (!atomic_load_explicit(&gCoreActive, memory_order_relaxed)) return gOrigMap(self);
     if (!atomic_load_explicit(&gCoreHasPlans, memory_order_relaxed)) return gOrigMap(self);
+    if (atomic_load_explicit(&gCoreSkipHold, memory_order_relaxed)) return gOrigMap(self);
     if (!outItem || !inItem || ((uintptr_t)outItem & 7) != 0 || ((uintptr_t)inItem & 7) != 0) return gOrigMap(self);
     if (*(const uint32_t *)((const uint8_t *)outItem + 0x2a0) != 3 ||
         *(const uint32_t *)((const uint8_t *)inItem + 0x2a0) != 3) {
@@ -594,6 +605,8 @@ NSString *SGAppleAutoMixCoreDiagnosticsSummary(void) {
 static _Atomic uint32_t gCoreCurveEffects = 1;
 void SGAppleAutoMixCoreNotifyPlanAvailability(BOOL hasPlans) { (void)hasPlans; }
 void SGAppleAutoMixCoreSetActive(BOOL active) { (void)active; }
+void SGAppleAutoMixCoreHoldSkip(BOOL hold) { (void)hold; }
+BOOL SGAppleAutoMixCoreSkipHeld(void) { return NO; }
 void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled) { atomic_store_explicit(&gCoreCurveEffects, enabled ? 1u : 0u, memory_order_relaxed); }
 BOOL SGAppleAutoMixCoreCurveEffectsEnabled(void) { return atomic_load_explicit(&gCoreCurveEffects, memory_order_relaxed) != 0; }
 BOOL SGAppleAutoMixCoreHooksInstalled(void) { return NO; }

@@ -14,6 +14,7 @@
 // A resolve that fails or finds nothing to send to is tried again kFirstRetry later, doubling up to
 // kLastRetry; a browse that fails starts again after kBrowseRetry, doubling up to kLastBrowseRetry.
 static const NSTimeInterval kResolveTimeout = 5, kFirstRetry = 2, kLastRetry = 30, kBrowseRetry = 3, kLastBrowseRetry = 60;
+static const NSTimeInterval kStableBrowse = 300;
 static NSHashTable *sg_pickers;
 static NSNotificationName const SGConnectPickerDemandChanged = @"SGConnectPickerDemandChanged";
 
@@ -76,14 +77,17 @@ static NSData *queryAddress(NSData *data) {
     NSMutableDictionary<NSString *, NSNetService *> *_services;
     NSMutableDictionary<NSString *, NSTimer *> *_retries;
     NSMutableDictionary<NSString *, NSNumber *> *_resolveDelays;
-    BOOL _foreground, _denied;
+    NSMutableDictionary<NSString *, NSString *> *_lastResolvedText;
+    BOOL _foreground, _denied, _pathSatisfied;
     nw_path_monitor_t _path;
     NSTimer *_browseRetry;
-    NSTimeInterval _browseDelay;
+    NSTimeInterval _browseDelay, _lastFailureAt;
 }
 
 - (void)start {
     _foreground = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    _pathSatisfied = YES;
+    _lastResolvedText = [NSMutableDictionary dictionary];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(background) name:UIApplicationWillResignActiveNotification object:nil];
     [center addObserver:self selector:@selector(background) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -95,17 +99,28 @@ static NSData *queryAddress(NSData *data) {
     nw_path_monitor_set_queue(_path, dispatch_get_main_queue());
     __weak SGConnectBrowser *weakSelf = self;
     nw_path_monitor_set_update_handler(_path, ^(nw_path_t path) {
-        [weakSelf pathChanged];
+        [weakSelf pathStatus:nw_path_get_status(path) == nw_path_status_satisfied];
     });
     nw_path_monitor_start(_path);
     [self update];
 }
 
 - (void)background { _foreground = NO; [self update]; }
-- (void)foreground { _foreground = YES; [self pathChanged]; }
-- (void)pathChanged {
-    _denied = NO;
+- (void)foreground { _foreground = YES; _denied = NO; [self pathChanged]; }
+- (void)pathStatus:(BOOL)satisfied {
+    if (satisfied == _pathSatisfied) return;
+    _pathSatisfied = satisfied;
     _browseDelay = 0;
+    _lastFailureAt = 0;
+    if (_browseRetry) {
+        [_browseRetry invalidate];
+        _browseRetry = nil;
+    }
+    [self update];
+}
+- (void)pathChanged {
+    _browseDelay = 0;
+    _lastFailureAt = 0;
     if (_browseRetry) {
         [_browseRetry invalidate];
         _browseRetry = nil;
@@ -115,13 +130,14 @@ static NSData *queryAddress(NSData *data) {
 - (void)pickerChanged {
     if (_foreground && _browseRetry && sg_pickers.allObjects.count != 0) {
         _browseDelay = 0;
+        _lastFailureAt = 0;
         [_browseRetry invalidate];
         _browseRetry = nil;
     }
     [self update];
 }
 - (void)playerStateDidChange:(SPTPlayerState *)state { [self update]; }
-- (BOOL)needed { return _foreground || SGPlayerPlaybackIsRemote(); }
+- (BOOL)needed { return _pathSatisfied && (_foreground || SGPlayerPlaybackIsRemote()); }
 - (void)stop {
     [_browseRetry invalidate];
     _browseRetry = nil;
@@ -129,14 +145,19 @@ static NSData *queryAddress(NSData *data) {
     [_browser stop];
     _browser = nil;
     for (NSString *name in _services.allKeys) [self forget:name];
+    for (NSTimer *timer in _retries.allValues) [timer invalidate];
+    [_retries removeAllObjects];
+    [_resolveDelays removeAllObjects];
+    [_services removeAllObjects];
 }
 - (void)update {
     BOOL active = [self needed] && !_denied;
     SGConnectSetDiscoveryActive(active);
-    if (!active) { _browseDelay = 0; [self stop]; return; }
+    if (!active) { _browseDelay = 0; _lastFailureAt = 0; [self stop]; return; }
     if (!_browser && !_browseRetry) [self browse];
 }
 - (void)browse {
+    if (_browser) return;
     _services = [NSMutableDictionary dictionary];
     _retries = [NSMutableDictionary dictionary];
     _resolveDelays = [NSMutableDictionary dictionary];
@@ -147,10 +168,12 @@ static NSData *queryAddress(NSData *data) {
 
 - (void)forget:(NSString *)name {
     NSNetService *service = _services[name];
+    if (!service) { [self cancelRetry:name]; return; }
     service.delegate = nil;
     [service stop];
     [_services removeObjectForKey:name];
     [self cancelRetry:name];
+    [_lastResolvedText removeObjectForKey:name];
     SGConnectSetReceiver(name, nil);
 }
 
@@ -162,7 +185,6 @@ static NSData *queryAddress(NSData *data) {
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didFindService:(NSNetService *)service moreComing:(BOOL)moreComing {
     if (browser != _browser) return;
-    _browseDelay = 0;
     if (_services[service.name] == service) return;
     [self forget:service.name];
     _services[service.name] = service;
@@ -171,15 +193,21 @@ static NSData *queryAddress(NSData *data) {
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didRemoveService:(NSNetService *)service moreComing:(BOOL)moreComing {
+    if (browser != _browser) return;
     [self forget:service.name];
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didNotSearch:(NSDictionary<NSString *, NSNumber *> *)error {
     if (browser != _browser) return;
     NSInteger code = [error[NSNetServicesErrorCode] integerValue];
-    _denied = code == kDNSServiceErr_PolicyDenied || code == NSNetServicesMissingRequiredConfigurationError;
+    BOOL denied = code == kDNSServiceErr_PolicyDenied || code == NSNetServicesMissingRequiredConfigurationError;
+    if (denied && !_denied) SGLog(@"connect: Bonjour browse denied (%@)", error[NSNetServicesErrorCode]);
+    _denied = denied;
     [self stop];
     if (_denied || ![self needed]) { [self update]; return; }
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (_lastFailureAt > 0 && now - _lastFailureAt >= kStableBrowse) _browseDelay = 0;
+    _lastFailureAt = now;
     BOOL capped = _browseDelay >= kLastBrowseRetry;
     NSTimeInterval delay = _browseDelay > 0 ? MIN(_browseDelay * 2, kLastBrowseRetry) : kBrowseRetry;
     _browseDelay = delay;
@@ -210,17 +238,23 @@ static NSData *queryAddress(NSData *data) {
     }
     [self cancelRetry:service.name];
     SGConnectSetReceiver(service.name, addresses);
-    SGLog(@"connect: %@ at %@", service.name, [texts componentsJoinedByString:@", "]);
+    NSString *summary = [texts componentsJoinedByString:@", "];
+    NSString *previous = _lastResolvedText[service.name] ?: @"";
+    if (![summary isEqualToString:previous]) {
+        _lastResolvedText[service.name] = summary;
+        SGLog(@"connect: %@ at %@", service.name, summary);
+    }
 }
 
 - (void)netService:(NSNetService *)service didNotResolve:(NSDictionary<NSString *, NSNumber *> *)error {
+    if (_services[service.name] != service) return;
     NSInteger code = [error[NSNetServicesErrorCode] integerValue];
     if (code == kDNSServiceErr_PolicyDenied || code == NSNetServicesMissingRequiredConfigurationError) {
         _denied = YES;
         [self update];
         return;
     }
-    if (_services[service.name] == service) [self retry:service];
+    if (_pathSatisfied) [self retry:service];
 }
 
 - (void)retry:(NSNetService *)service {
@@ -229,7 +263,12 @@ static NSData *queryAddress(NSData *data) {
     NSTimeInterval delay = last ? MIN(last.doubleValue * 2, kLastRetry) : kFirstRetry;
     _resolveDelays[name] = @(delay);
     [_retries[name] invalidate];
+    __weak SGConnectBrowser *weakSelf = self;
     _retries[name] = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+        SGConnectBrowser *browser = weakSelf;
+        if (!browser) return;
+        [browser->_retries removeObjectForKey:name];
+        if (browser->_services[name] != service || !browser->_pathSatisfied) return;
         [service stop];
         [service resolveWithTimeout:kResolveTimeout];
     }];

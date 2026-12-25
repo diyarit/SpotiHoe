@@ -57,9 +57,14 @@ void SGConnectSetReceiver(NSString *name, NSArray<NSData *> *addresses) {
     NSArray<NSData *> *kept = addresses.count ? [addresses copy] : nil;
     os_unfair_lock_lock(&sg_lock);
     if (!sg_receivers) sg_receivers = [NSMutableDictionary dictionary];
-    sg_receivers[name] = kept;
+    NSArray<NSData *> *old = sg_receivers[name];
+    BOOL changed = old != kept && ![old isEqualToArray:kept];
+    if (changed) {
+        if (kept) sg_receivers[name] = kept;
+        else [sg_receivers removeObjectForKey:name];
+    }
     os_unfair_lock_unlock(&sg_lock);
-    [NSNotificationCenter.defaultCenter postNotificationName:SGConnectReceiversChanged object:nil];
+    if (changed) [NSNotificationCenter.defaultCenter postNotificationName:SGConnectReceiversChanged object:nil];
 }
 
 NSArray<NSData *> *SGConnectReceiverAddresses(void) {
@@ -367,6 +372,7 @@ BOOL SGConnectRelayQuery(int socket, const void *query, size_t length) {
     dispatch_sync(relayQueue(), ^{
         if (generation != atomic_load(&sg_generation)) return;
         accepted = YES;
+        if (SGConnectReceiverAddresses().count == 0) return;
         if (!sg_rounds) sg_rounds = [NSMutableDictionary dictionary];
         if (sg_rounds.count >= kMaxRounds || sg_rounds[key]) return;
         if (!allowQuestion(family, query, length)) return;
@@ -407,7 +413,7 @@ static BOOL allowQuestion(int family, const void *query, size_t length) {
         // Questions not asked in the last minute are forgotten.
         for (NSData *old in lastRun.allKeys) if (time - lastRun[old].unsignedLongLongValue >= 60 * NSEC_PER_SEC) [lastRun removeObjectForKey:old];
     }
-    if (say) SGLog(@"connect: %llu rounds and %llu repeats held back in the last minute", saidRan, saidSkipped);
+    if (say && (saidRan || saidSkipped)) SGLog(@"connect: %llu rounds ran, %llu repeats held back in the last minute", saidRan, saidSkipped);
     return allowed;
 }
 

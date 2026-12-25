@@ -113,7 +113,10 @@ SGLyricsAsk SGKuGouAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *re
     if (!title.length || !SGLyricsMatchKey(lead).length || ms < 0) { done(nil); return; }
     void (^use)(NSArray *, BOOL) = ^(NSArray *fitting, BOOL empty) {
         if (empty) query.requestContext.emptyNameSearch = SGKuGouAsk;
-        if (!fitting.count) SGLog(@"kugou: no matching recording");
+        if (!fitting.count && !query.requestContext.failed) {
+            if (!empty) query.requestContext.definiteMiss = YES;
+            SGLog(@"kugou: no matching recording");
+        }
         tryLyrics(query.requestContext, fitting, 0, ^(NSArray<SGKaraokeLine *> *lines) {
             if (!lines.count) {
                 done(nil);

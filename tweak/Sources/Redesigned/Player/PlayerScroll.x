@@ -215,9 +215,8 @@ static void holdAtTop(UIScrollView *list) {
 
 #pragma mark - a scrub is not a pull
 
-// The list whose pan a scrub turned off, so only that one is turned back on: a pan off for some other
-// reason stays off. One finger scrubs at a time, so one is enough.
-static __weak UIScrollView *sg_scrubbedList;
+// Each slider remembers the list whose pan it turned off, so overlapping scrubs restore their own list.
+static char kScrubbedListKey;
 
 static void scrubBegan(UIView *slider) {
     UIScrollView *list = nil;
@@ -226,14 +225,16 @@ static void scrubBegan(UIView *slider) {
     }
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"redesign player: a scrub %@", list ? @"holds the list's pan" : @"found no list above the slider"); });
-    if (!list.panGestureRecognizer.enabled) return;
+    if (!list || !list.panGestureRecognizer.enabled) return;
     list.panGestureRecognizer.enabled = NO;
-    sg_scrubbedList = list;
+    objc_setAssociatedObject(slider, &kScrubbedListKey, list, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void scrubEnded(void) {
-    sg_scrubbedList.panGestureRecognizer.enabled = YES;
-    sg_scrubbedList = nil;
+static void scrubEnded(UIView *slider) {
+    UIScrollView *list = objc_getAssociatedObject(slider, &kScrubbedListKey);
+    if (!list) return;
+    objc_setAssociatedObject(slider, &kScrubbedListKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    list.panGestureRecognizer.enabled = YES;
 }
 
 // Shared/Haptics/ControlHaptics.x hooks the same begin for the scrub's taps; both call through.
@@ -246,19 +247,19 @@ static void scrubEnded(void) {
 
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     %orig;
-    scrubEnded();
+    scrubEnded((UIView *)self);
 }
 
 - (void)cancelTrackingWithEvent:(UIEvent *)event {
     %orig;
-    scrubEnded();
+    scrubEnded((UIView *)self);
 }
 
 // A lock, a call or the player going some other way can take the slider off screen mid-scrub, and then
 // neither of the two above may come.
 - (void)didMoveToWindow {
     %orig;
-    if (!((UIView *)self).window) scrubEnded();
+    if (!((UIView *)self).window) scrubEnded((UIView *)self);
 }
 %end
 

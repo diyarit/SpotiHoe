@@ -4,7 +4,7 @@
 
 @class SGLyricsMeaning;
 
-static const CGFloat kDimAlpha = 0.3, kLift = 2.5;
+static const CGFloat kDimAlpha = 0.62, kLift = 2.5;
 static const CGFloat kBackingGap = 4;
 // The translation and the romanized line of a line being sung, brighter than a line waiting but never
 // as bright as the words.
@@ -151,5 +151,8 @@ static inline NSString *heldLineText(SGKaraokeLine *line) {
 // The rate the page's display link asks for, asked for here too: an animation that settles for less
 // could hold the player's own 120 Hz animations down, as a link asking for 60 once did.
 static inline CAFrameRateRange lyricsFrameRate(void) {
+    NSProcessInfo *process = NSProcessInfo.processInfo;
+    if (process.lowPowerModeEnabled || process.thermalState >= NSProcessInfoThermalStateSerious)
+        return CAFrameRateRangeMake(30, 60, 60);
     return SGEnabled(SGRKeyLyricsFullRate) ? CAFrameRateRangeMake(80, 120, 120) : CAFrameRateRangeMake(30, 60, 60);
 }

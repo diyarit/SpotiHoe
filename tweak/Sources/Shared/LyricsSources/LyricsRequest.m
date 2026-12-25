@@ -72,10 +72,10 @@ BOOL SGLyricsHostCooldownActive(NSString *host, BOOL exempt) {
 }
 
 BOOL SGLyricsSkipRateLimitedHost(SGLyricsRequestContext *context, NSURL *url) {
-    if (context.batch == SGLyricsBatchPixie || context.userInitiated) return NO;
     BOOL originUnavailable = NO;
     NSTimeInterval until = hostLimit(url.host, &originUnavailable);
     if (until <= 0) return NO;
+    if (context.userInitiated || (context.batch == SGLyricsBatchPixie && !originUnavailable)) return NO;
     [context noteFailure:YES];
     context.originUnavailable = originUnavailable;
     context.rateLimitUntil = MAX(context.rateLimitUntil, until);
@@ -173,7 +173,7 @@ BOOL SGLyricsReplyFailed(NSURLResponse *response, NSError *error) {
         NSTimeInterval seconds = SGRetryAfterSeconds((NSHTTPURLResponse *)response, 60);
         NSTimeInterval until = NSDate.date.timeIntervalSince1970 + MAX(1, seconds);
         self.rateLimitUntil = MAX(self.rateLimitUntil, until);
-        if (!pixie) noteHostRateLimit(response.URL.host, until, self.originUnavailable);
+        if (!pixie || self.originUnavailable) noteHostRateLimit(response.URL.host, until, self.originUnavailable);
     }
 }
 @end

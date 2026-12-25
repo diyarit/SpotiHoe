@@ -19,9 +19,11 @@
             break;
         }
     };
-    SGRPassView(NSClassFromString(@"_UINavigationBarContentView"), ^(UIView *v) {
-        layoutBar(v.superview);
-    });
+    for (NSString *name in @[@"_UINavigationBarContentView", @"UIKit.NavigationBarContentView"]) {
+        SGRPassView(NSClassFromString(name), ^(UIView *v) {
+            layoutBar(v.superview);
+        });
+    }
     SGRPassView(NSClassFromString(@"_UINavigationBarTitleControl"), ^(UIView *v) {
         layoutBar(v.superview.superview);
     });

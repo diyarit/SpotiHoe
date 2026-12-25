@@ -46,7 +46,14 @@ static BOOL headingLabels(UIView *shelf, UILabel **title, UILabel **over) {
     SGForEachView(heading, ^(UIView *v) {
         if (![v isKindOfClass:UILabel.class] || ![v.accessibilityIdentifier containsString:@"Encore.Label"]) return;
         UILabel *label = (UILabel *)v;
-        if (!label.text.length || !SGShownUnder(label, heading)) return;
+        // Skip the sibling "Show all" navigation button, which has its own Encore label.
+        BOOL navigationButton = NO;
+        for (UIView *up = label; up && up != heading; up = up.superview) {
+            if ([up.accessibilityIdentifier isEqual:@"Components.UI.NavigationButtonHome"]) { navigationButton = YES; break; }
+        }
+        if (navigationButton) return;
+        NSString *text = [label.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (!text.length || !SGShownUnder(label, heading)) return;
         if (!largest || label.font.pointSize > largest.font.pointSize) {
             if (largest) small = largest;
             largest = label;
@@ -77,7 +84,9 @@ NSString *SGRHomeShelfIdentityFrom(NSString *small, NSString *title) {
 NSString *SGRHomeShelfIdentity(UIView *shelf) {
     UILabel *title = nil, *over = nil;
     if (!headingLabels(shelf, &title, &over)) return nil;
-    return SGRHomeShelfIdentityFrom(trimmed(over), trimmed(title));
+    NSString *titleText = trimmed(title);
+    if (!titleText.length) return nil;
+    return SGRHomeShelfIdentityFrom(trimmed(over), titleText);
 }
 
 NSString *SGRHomeShelfTitle(UIView *shelf) {

@@ -406,7 +406,8 @@ SGLyricsAsk SGQQMusicAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *
     SGLyricsRequestContext *context = query.requestContext ?: [SGLyricsRequestContext new];
     search(context, query.title, lead, query.seconds, nil, nil, ^(NSNumber *song) {
         if (!song) {
-            SGLog(@"qqmusic: no matching recording");
+            if (!context.failed && !context.emptyNameSearch) context.definiteMiss = YES;
+            if (!context.failed) SGLog(@"qqmusic: no matching recording");
             done(nil);
             return;
         }

@@ -254,9 +254,18 @@ static SGRGlassGroup *groupHolding(UIView *view) {
     return nil;
 }
 
+// A source that left the window never got willEndForConfiguration:, so the hidden capsule and faded peers must be restored.
+static void healGroup(SGRGlassGroup *group) {
+    if (!group.source) return;
+    UIView *holder = group.holder, *source = group.source;
+    if (holder && source && holder.window && source.window == holder.window) return;
+    SGRGlassGroupMenuClosed(source);
+}
+
 UIView *SGRGlassGroupPillInside(UIView *holder, NSArray<UIView *> *controls, const void *key, CGSize size) {
     if (!holder || !key) return nil;
     SGRGlassGroup *group = objc_getAssociatedObject(holder, &kGroupKey);
+    healGroup(group);
     if (group.source) return group.pane;
     if (!group) {
         group = [SGRGlassGroup new];
@@ -287,6 +296,7 @@ UIView *SGRGlassGroupPill(UIView *host, NSArray<UIView *> *controls, const void 
     if (!host || !key) return nil;
     UIView *holder = objc_getAssociatedObject(host, key);
     SGRGlassGroup *group = objc_getAssociatedObject(holder, &kGroupKey);
+    healGroup(group);
     if (group.source) return group.pane;
     if (!holder && !controls.count) return nil;
     if (!holder) {
@@ -331,6 +341,7 @@ UIView *SGRGlassGroupPill(UIView *host, NSArray<UIView *> *controls, const void 
 static void openGroup(UIView *source, id<UIContextMenuInteractionAnimating> animator, void (*holdPeer)(UIView *, BOOL)) {
     SGRGlassGroup *group = groupHolding(source);
     UIView *holder = group.holder;
+    if (group.source) SGRGlassGroupMenuClosed(group.source);
     if (!group.pane || group.source || group.controls.count < 2 || source.window != holder.window) return;
     group.source = source;
     group.holdPeer = holdPeer;
@@ -382,28 +393,30 @@ static void slideBack(CALayer *layer, NSString *keyPath, CGFloat from, CGFloat t
 // even when the animator's animations never run (its completion did not come on the phone, ContextMenu.x).
 void SGRGlassGroupMenuClosed(UIView *source) {
     SGRGlassGroup *group = objc_getAssociatedObject(source, &kOpenGroupKey) ?: groupHolding(source);
-    if (!group.source || group.source != source) return;
+    if (!group.source) return;
+    UIView *origin = group.source;
     NSMapTable<UIView *, NSNumber *> *peers = group.peerAlphas;
     for (UIView *peer in peers) if (group.holdPeer) group.holdPeer(peer, NO);
     group.holdPeer = NULL;
-    objc_setAssociatedObject(source, &kOpenGroupKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(origin, &kOpenGroupKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (origin != source) objc_setAssociatedObject(source, &kOpenGroupKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     group.source = nil;
     group.peerAlphas = nil;
     UIView *holder = group.holder, *pane = group.pane;
     holder.hidden = NO;
-    BOOL slides = source.window && !SGRReduceMotion();
-    CGPoint middle = CGPointMake(CGRectGetMidX(source.bounds), CGRectGetMidY(source.bounds));
+    BOOL slides = origin.window && !SGRReduceMotion();
+    CGPoint middle = CGPointMake(CGRectGetMidX(origin.bounds), CGRectGetMidY(origin.bounds));
     if (slides && pane) {
-        CGFloat scale = MIN(1, CGRectGetWidth(source.bounds) / MAX(1, CGRectGetWidth(pane.bounds)));
+        CGFloat scale = MIN(1, CGRectGetWidth(origin.bounds) / MAX(1, CGRectGetWidth(pane.bounds)));
         slideBack(pane.layer, @"transform.scale.x", scale, 1, NO);
-        slideBack(pane.layer, @"position.x", [source convertPoint:middle toView:holder].x - pane.center.x, 0, YES);
+        slideBack(pane.layer, @"position.x", [origin convertPoint:middle toView:holder].x - pane.center.x, 0, YES);
     }
     [UIView animateWithDuration:kGroupReturn delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
         for (UIView *peer in peers) {
             peer.alpha = [peers objectForKey:peer].doubleValue;
             if (slides && peer.superview)
-                slideBack(peer.layer, @"position.x", [source convertPoint:middle toView:peer.superview].x - CGRectGetMidX(peer.frame), 0, YES);
+                slideBack(peer.layer, @"position.x", [origin convertPoint:middle toView:peer.superview].x - CGRectGetMidX(peer.frame), 0, YES);
         }
     } completion:nil];
 }

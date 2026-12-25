@@ -201,7 +201,9 @@ static void backWithGlass(UIView *snapshot, UIView *source, NSString *what, UIVi
         SGRStandInTick *tick = [SGRStandInTick new];
         tick.follower = follower;
         follower.link = [CADisplayLink displayLinkWithTarget:tick selector:@selector(tick:)];
-        follower.link.preferredFrameRateRange = CAFrameRateRangeMake(80,120,120);
+        CGFloat hz = snapshot.window.screen.maximumFramesPerSecond;
+        if (hz < 60) hz = 60;
+        follower.link.preferredFrameRateRange = CAFrameRateRangeMake(MIN(80, hz), hz, hz);
         [follower.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         [tick tick:follower.link];
     }

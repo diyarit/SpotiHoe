@@ -81,7 +81,11 @@ BOOL SGOptionalWorkMayRun(BOOL allowsExpensive) {
     switch (reason) {
         case SGOptionalWorkLowPower: message = @"Low Power Mode"; break;
         case SGOptionalWorkHeat: message = @"serious or critical thermal state"; break;
-        case SGOptionalWorkNoPath: message = @"network path unavailable"; break;
+        case SGOptionalWorkNoPath:
+            if (!network.known) message = @"network path not yet known";
+            else if (network.status == nw_path_status_satisfiable) message = @"network path not ready";
+            else message = @"network path unavailable";
+            break;
         case SGOptionalWorkConstrained: message = @"Low Data Mode"; break;
         case SGOptionalWorkExpensive: message = @"expensive network"; break;
         case SGOptionalWorkAllowed: return YES;

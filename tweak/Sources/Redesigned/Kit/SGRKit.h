@@ -37,4 +37,5 @@
 #import "SGRBridges.h"
 #import "SGRRepaint.h"
 #import "SGRAccent.h"
+#import "SGRBarClearance.h"
 #import "Settings/SGMarquee.h"

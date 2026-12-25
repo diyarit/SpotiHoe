@@ -84,6 +84,35 @@ APP_ID="$(plutil -extract Entitlements.application-identifier raw -o - "$PROFILE
 rm -f "$PROFILE_PLIST"
 APP_ID="${APP_ID#*.}"
 
+# Bundle id inside the IPA or app folder, not the profile's wildcard.
+input_bundle_id() {
+  if [ -d "$IN" ]; then
+    plutil -extract CFBundleIdentifier raw -o - "$IN/Info.plist" 2>/dev/null || true
+    return 0
+  fi
+  local plist
+  plist="$(mktemp)"
+  if unzip -p "$IN" 'Payload/Spotify.app/Info.plist' > "$plist" 2>/dev/null; then
+    plutil -extract CFBundleIdentifier raw -o - "$plist" 2>/dev/null || true
+  fi
+  rm -f "$plist"
+}
+INPUT_BUNDLE_ID="$(input_bundle_id | tr -d '[:space:]')"
+if [ -n "$INPUT_BUNDLE_ID" ] && [ -n "$APP_ID" ]; then
+  case "$APP_ID" in
+    *\*)
+      if [ "$APP_ID" != "*" ]; then
+        PREFIX="${APP_ID%\*}"
+        case "$INPUT_BUNDLE_ID" in
+          "$PREFIX"*) ;;
+          *) echo "profile App ID $APP_ID does not cover bundle id $INPUT_BUNDLE_ID" >&2; exit 1 ;;
+        esac
+      fi ;;
+    *)
+      [ "$APP_ID" = "$INPUT_BUNDLE_ID" ] || echo "note: signing bundle id will be rewritten $INPUT_BUNDLE_ID -> $APP_ID" >&2 ;;
+  esac
+fi
+
 sign() {  # sign [bundle id]
   echo "==> signing${1:+ as $1}"
   if [ -d "$IN" ]; then
@@ -93,7 +122,13 @@ sign() {  # sign [bundle id]
   fi
 }
 
-if [ -n "$APP_ID" ] && [ "$APP_ID" != "*" ]; then sign "$APP_ID"; else sign; fi
+case "$APP_ID" in
+  *\*) sign ;;
+  ?*) sign "$APP_ID" ;;
+  *) sign ;;
+esac
+BUNDLE_FOR_QUIT="$APP_ID"
+case "$BUNDLE_FOR_QUIT" in *\*) BUNDLE_FOR_QUIT="$INPUT_BUNDLE_ID" ;; esac
 # devicectl promises its table only to humans; scripts read the JSON, which it keeps stable.
 # One tab separated line per paired, physical iPhone: hardware UDID, marketing name, and its tunnel state,
 # which reads "connected" over USB and "disconnected" when the phone is only paired, over the network.
@@ -135,10 +170,10 @@ phone() {
 
 # An install waits on the app while it runs, so a copy already on the phone is quit first.
 quit_app() {
-  [ -n "$APP_ID" ] && [ "$APP_ID" != "*" ] || return 0
+  [ -n "$BUNDLE_FOR_QUIT" ] || return 0
   local udid="$UDID" apps procs pid
   apps="$(mktemp)"; procs="$(mktemp)"
-  xcrun devicectl device info apps --device "$udid" --bundle-id "$APP_ID" --json-output "$apps" >/dev/null 2>&1 || true
+  xcrun devicectl device info apps --device "$udid" --bundle-id "$BUNDLE_FOR_QUIT" --json-output "$apps" >/dev/null 2>&1 || true
   xcrun devicectl device info processes --device "$udid" --json-output "$procs" >/dev/null 2>&1 || true
   pid="$(python3 - "$apps" "$procs" <<'PY' 2>/dev/null || true
 import json, sys

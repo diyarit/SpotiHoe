@@ -61,7 +61,8 @@ static void sendForReply(SGLyricsRequestContext *context, NSURLRequest *request,
         NSHTTPURLResponse *reply = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
         SGLyricsNoteReply(response, error);
         [context noteResponse:response error:error];
-        if (error || reply.statusCode >= 400) SGLog(@"lyrics: %@ answered %ld, error %@ (%ld)", url.host, (long)reply.statusCode, error.domain, (long)error.code);
+        if (error || (reply.statusCode >= 400 && reply.statusCode != 404))
+            SGLog(@"lyrics: %@ answered %ld, error %@ (%ld)", url.host, (long)reply.statusCode, error.domain, (long)error.code);
         if (!error && reply.statusCode >= 200 && reply.statusCode < 300 && !data.length)
             [context noteFailure:YES];
         done(error ? nil : data, reply);

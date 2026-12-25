@@ -25,6 +25,7 @@
 #import "Redesigned/Kit/SGRMotionBudget.h"
 #import "Redesigned/Kit/SGRPlayingColour.h"
 #import "Redesigned/Player/Player.h"
+#import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Home.h"
 #import "HomeWrapped.h"
 #import "Redesigned/ContextMenu/SGRDropdownController.h"
@@ -1282,7 +1283,12 @@ static void liftFeed(UIView *page, UIView *element, UIScrollView *feed) {
     insetFeed(feed);
 }
 
+static void insetHomeBottom(UIScrollView *feed) {
+    SGRClearScrollAboveBars(feed);
+}
+
 static void followScroll(UIScrollView *scroll) {
+    insetHomeBottom(scroll);
     if (SGBelowiOS26()) insetFeed(scroll);
     if (sg_header && scroll) {
         CGFloat progress = MAX(0, MIN(1, (scroll.contentOffset.y + scroll.adjustedContentInset.top) / 48.0));
@@ -1375,6 +1381,7 @@ static void followFeed(UIScrollView *feed) {
     if (!feed) return;
     if (keepTitle()) {
         shapeEdge(feed);
+        insetHomeBottom(feed);
         return;
     }
     if (!objc_getAssociatedObject(feed, &kFollowerKey)) {
@@ -1387,6 +1394,10 @@ static void followFeed(UIScrollView *feed) {
 }
 
 %hook UICollectionView
+- (void)layoutSubviews {
+    %orig;
+    if ((UIScrollView *)self == sg_feed) insetHomeBottom((UIScrollView *)self);
+}
 - (void)didMoveToWindow {
     %orig;
     if ((UIScrollView *)self == sg_feed)

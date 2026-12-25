@@ -691,9 +691,11 @@ static BOOL showStill(void) {
         return YES;
     }
     clearForReplacement(YES, YES);
-    showBehind(sg_track, @"the cover's still", ^(SGRPlayerMotionView *motion) { [motion showStill:picture]; });
     sg_stillOf = identity;
-    SGLog(@"redesign player: no clip for %@, its cover as the still, %.0f px wide", sg_track, picture.size.width * picture.scale);
+    showBehind(sg_track, @"the cover's still", ^(SGRPlayerMotionView *motion) { [motion showStill:picture]; });
+    static NSMutableSet<NSString *> *loggedStill;
+    if (sg_track.length && SGLogFirst(&loggedStill, sg_track))
+        SGLog(@"redesign player: no clip for %@, its cover as the still, %.0f px wide", sg_track, picture.size.width * picture.scale);
     return YES;
 }
 

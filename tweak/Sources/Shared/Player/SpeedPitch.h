@@ -147,6 +147,8 @@ typedef BOOL (*SGPlayerOutputEffects)(float *left, float *right, UInt32 frames, 
 void SGPlayerSetOutputProcessing(SGPlayerOutputEffects effects, SGPlayerOutputProcessor reader);
 void SGPlayerSetOutputEffects(SGPlayerOutputEffects effects);
 void SGPlayerSetOutputReader(SGPlayerOutputProcessor reader);
+// Keeps Dual-Deck pre-pull and Echo-out on the music render path during ordinary 1x playback.
+void SGPlayerSetAutoMixAudioPath(BOOL on);
 // Control side only. Gain/limiter settings for music outputs, independent of
 // shared-effect admission. Sleep-timer gain remains independent of this switch.
 void SGPlayerSetOutputControl(BOOL on, double gainDB, double thresholdDB, double releaseMS);

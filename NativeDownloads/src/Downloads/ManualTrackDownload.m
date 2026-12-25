@@ -59,10 +59,12 @@ BOOL SAPIsMusicTrackURI(NSString *uri) {
 static double pollSeconds = 0.01, startTimeoutSeconds = 0.12, totalTimeoutSeconds = 1;
 static double candidateTimeoutSeconds = 0.03;
 static double errorSettleSeconds = 0.12;
+static double queuedStallSeconds = 0.8;
 #else
 static double pollSeconds = 1, startTimeoutSeconds = 30, totalTimeoutSeconds = 600;
 static double candidateTimeoutSeconds = 3;
 static double errorSettleSeconds = 30;
+static double queuedStallSeconds = 45;
 #endif
 
 @interface SAPOfflineCall : NSObject
@@ -334,6 +336,11 @@ static void check(void) {
     if (elapsed >= startTimeoutSeconds && (!watchItems || !itemFound || nativeState == 0 || nativeState == 2)) {
         finish(@"unconfirmed", timeoutMessage()); return;
     }
+    // States 4 and 6 are Spotify's queue, not a started transfer. A track that stays queued at 0%
+    // used to hold "A download is running" until the 10-minute cap.
+    if (elapsed >= queuedStallSeconds && itemFound && (nativeState == 4 || nativeState == 6) && progress == 0) {
+        finish(@"unconfirmed", SAPL(@"settings.pixie.track.queued_not_started",@"Spotify queued the track, but it did not start downloading within 45 seconds. Enable offline listening on this copy if it is not already on, then try again.")); return;
+    }
     if (watchItems) queryItem();
 }
 static void addDownload(void) {
@@ -385,7 +392,23 @@ static void startRequest(void) {
         consecutiveComplete = nativeState == 3 ? 1 : 0;
         phase = @"checking_existing"; detail = SAPL(@"settings.pixie.track.already_downloaded",@"The track is already downloaded or downloading. Checking its status without sending another command");
         publish();
-    } else addDownload();
+        return;
+    }
+    // AddDownload can succeed and then sit in Spotify's waiting queue when this copy is not
+    // allowed to keep tracks offline. Ask first. A status call that does not answer still
+    // proceeds, so a transport without that read is not blocked.
+    single(@"GetOfflinePlaybackStatus", NSData.data, ^(NSArray *fields) {
+        if (!atomic_load(&active)) return;
+        if (fields) {
+            offlineAllowed = @(SAPProtoNumber(fields, 1, 0) != 0);
+            publish();
+            if (!offlineAllowed.boolValue) {
+                finish(@"unconfirmed", SAPL(@"settings.pixie.track.offline_not_enabled", @"Offline listening is not enabled on this copy, so Spotify will not start the download. Enable offline listening, then try again."));
+                return;
+            }
+        }
+        addDownload();
+    });
 }
 static void selectNextCandidate(void) {
     for (SAPOfflineCall *call in calls) { cancelCallDeadline(call);SAPCancelTransportHandle(call.lifetime); call.lifetime = nil;call.completion=nil; }

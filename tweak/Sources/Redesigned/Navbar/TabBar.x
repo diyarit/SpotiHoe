@@ -736,7 +736,7 @@ static void logBarOnce(UITabBar *bar) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            SGLogLong(@"navbar", [NSString stringWithFormat:@"system tab bar %@\n%@", NSStringFromCGRect(bar.superview.frame), [bar recursiveDescription]]);
+            SGLog(@"navbar: system tab bar %@", NSStringFromCGRect(bar.superview.frame));
         });
     });
 }
@@ -875,7 +875,13 @@ static BOOL fillBar(SGRSystemTabBar *bar, NSArray<UIView *> *sources, BOOL hideL
                  iconName(icon) ?: icon ?: (live ? swiftIconKey(live) : nil), iconName(variant) ?: variant,
                  [live respondsToSelector:@selector(isActive)] ? [(SPTEncoreIconView *)live isActive] : -1, isActive(views.label)];
         }
-        SGLogLong(@"navbar", out);
+        static NSString *last;
+        @synchronized ([SGRSystemTabBar class]) {
+            if (![last isEqualToString:out]) {
+                last = [out copy];
+                SGLogLong(@"navbar", out);
+            }
+        }
     }
 
     // Drawing a glyph can lay Spotify's row out and start a newer syncBar pass.

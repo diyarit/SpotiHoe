@@ -87,6 +87,11 @@ static BOOL mayPrimeVideo(void) {
     return recentDemand() && SGOptionalWorkMayRun(NO);
 }
 
+static BOOL motionPowerAllowed(void) {
+    NSProcessInfo *process = NSProcessInfo.processInfo;
+    return SGOptionalWorkPowerReason(process.lowPowerModeEnabled, process.thermalState) == SGOptionalWorkAllowed;
+}
+
 static void clearLivePresentation(void) {
     [sg_encodeToken cancel];
     sg_encodeToken = nil;
@@ -686,7 +691,7 @@ static void startLockMotion(void) {
             sg_picture = motionOn(nextChoice) ? pictureOf(state.track) : nil;
             resolveMissingStill();
             if (!motionOn(sg_choice)) atomic_store(&sg_demandAt, 0);
-            return motionOn(sg_choice);
+            return motionOn(sg_choice) && motionPowerAllowed();
         } found:^(NSString *uri, NSURL *file) {
             // Under the lyrics instead, and never as this file's extra too: both would fill the same 3:4 key.
             if (sg_choice == SGLockArtworkMotionLyrics) {
@@ -716,6 +721,20 @@ static void startLockMotion(void) {
         };
         // Observer registration does not replay a track that was already playing.
         [sg_follower restart];
+        for (NSNotificationName name in @[NSProcessInfoThermalStateDidChangeNotification, NSProcessInfoPowerStateDidChangeNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (!motionOn(sg_choice)) return;
+                    if (motionPowerAllowed()) {
+                        [sg_follower refreshAhead];
+                    } else {
+                        cancelPresentation(YES);
+                        SGNowPlayingSetExtras(@"motion", nil, sg_title);
+                        [sg_follower restart];
+                    }
+                });
+            }];
+        }
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) {
             atomic_store(&sg_demandAt, 0);

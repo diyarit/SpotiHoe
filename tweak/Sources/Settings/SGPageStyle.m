@@ -244,7 +244,8 @@ static NSArray<UIView *> *barsIn(UIWindow *window, UITableView *table) {
     if (memory && memory.generation == barGeneration) return memory.bars.allObjects;
     NSMutableArray<UIView *> *found = [NSMutableArray array];
     SGForEachView(window, ^(UIView *v) {
-        if ((tabBarClass && [v isKindOfClass:tabBarClass]) || (nowPlayingClass && [v isKindOfClass:nowPlayingClass])) [found addObject:v];
+        if ((tabBarClass && [v isKindOfClass:tabBarClass]) || (nowPlayingClass && [v isKindOfClass:nowPlayingClass])
+            || [v.accessibilityIdentifier isEqualToString:@"SPTNowPlayingBar"]) [found addObject:v];
     });
     if (!memory) {
         memory = [SGBarsMemory new];

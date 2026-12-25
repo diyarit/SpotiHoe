@@ -163,6 +163,7 @@ void SGRClearPageNavigationBar(UIView *view) {
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
     for (UIView *sub in list.subviews) {
         if (sub.backgroundColor && SGIsBaseSurface(sub.backgroundColor.CGColor)) sub.backgroundColor = UIColor.clearColor;
+        if ([sub isKindOfClass:UIScrollView.class]) SGRClearScrollAboveBars((UIScrollView *)sub);
     }
 }
 %end

@@ -321,16 +321,18 @@ static NSArray *feed(UICollectionView *list) {
 static NSString *feedIdentity(UICollectionView *list, NSInteger section) {
     NSArray *identities = feed(list);
     id identity = section < (NSInteger)identities.count ? identities[section] : nil;
-    return [identity isKindOfClass:NSString.class] ? identity : nil;
+    return [identity isKindOfClass:NSString.class] && [identity length] ? identity : nil;
 }
 
 // A heading read off a shelf's cell that is not what the model last said of its section: the model moved on under
 // the same section count, and is read again.
 static void feedRead(UICollectionView *list, NSInteger section, NSString *onScreen) {
-    if (!sg_feed || sg_feedSections != list.numberOfSections || section >= (NSInteger)sg_feed.count) return;
+    if (!onScreen.length || !sg_feed || sg_feedSections != list.numberOfSections || section >= (NSInteger)sg_feed.count) return;
     id entry = sg_feed[section];
     if ([entry isKindOfClass:NSString.class] && [entry isEqualToString:onScreen]) return;
-    SGLog(@"redesign home: the feed's model moved on under section %ld (\"%@\" on screen, %@ in the model)", (long)section, onScreen, entry);
+    static NSMutableSet<NSString *> *logged;
+    NSString *message = [NSString stringWithFormat:@"section %ld \"%@\" vs %@", (long)section, onScreen, entry];
+    if (SGLogFirst(&logged, message)) SGLog(@"redesign home: the feed's model moved on under %@", message);
     sg_feed = nil;
 }
 
@@ -529,7 +531,7 @@ static void dropLarge(UICollectionView *shelf) {
     // Every shelf and the page's list are this class: only the large one, or one that was, has work here.
     if (large || held) {
         UIView *heading = SGRFindByIdentifier(shelf, @"Components.UI.SectionHeadingHome", &kHeadingKey);
-        if (heading && heading.alpha != (large ? 0 : 1)) {
+        if (heading && (heading.alpha != (large ? 0 : 1) || heading.userInteractionEnabled != !large)) {
             heading.alpha = large ? 0 : 1;
             heading.userInteractionEnabled = !large;
             heading.accessibilityElementsHidden = large;

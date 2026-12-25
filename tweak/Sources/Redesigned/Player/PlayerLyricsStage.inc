@@ -363,6 +363,22 @@ static void setOpen(BOOL open, BOOL animated) {
         finishClose(host, overlay);
     };
 
+    // A lost animation completion must not leave sg_moving stuck and block every later layout replacement.
+    __weak UIView *weakHost = host;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (generation != sg_openGeneration || !sg_host) return;
+        if (!sg_moving && !sg_preparingFade) return;
+        sg_preparingFade = NO;
+        sg_moving = NO;
+        if (!sg_open) {
+            UIView *liveHost = weakHost;
+            if (liveHost) finishClose(liveHost, objc_getAssociatedObject(liveHost, &kOverlayKey));
+        } else {
+            if (!sg_queuePage) [overlay.madeLyrics refreshGlass];
+            fadeFloating(!sg_wide);
+        }
+    });
+
     if (!animated) {
         move();
         fade();

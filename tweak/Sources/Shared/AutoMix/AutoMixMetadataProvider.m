@@ -601,7 +601,10 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
         __block NSUInteger deezerHits = 0;
         NSLock *stateLock = [NSLock new];
 
-        void (^finishOnce)(void) = ^{
+        // Held on the heap for the whole lookup. A URL-session callback can outlive the stack
+        // block that started it, and calling a released continuation crashes at address 0x10.
+        __block void (^finishOnce)(void) = nil;
+        finishOnce = ^{
             [stateLock lock];
             if (finished) {
                 [stateLock unlock];
@@ -618,109 +621,170 @@ void SGAutoMixPrefetchFeaturesForTracks(NSArray *tracks,
 
         // Hard 8.5s overall async deadline (no semaphore blocking!)
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.5 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            finishOnce();
+            if (finishOnce) finishOnce();
         });
 
-        void (^runDeezerForMissing)(NSArray<SGAutoMixTrackFeatures *> *) = ^(NSArray<SGAutoMixTrackFeatures *> *remaining) {
+        __block void (^runDeezerForMissing)(NSArray<SGAutoMixTrackFeatures *> *) = nil;
+        __weak __block void (^weakDeezer)(NSArray<SGAutoMixTrackFeatures *> *) = nil;
+        runDeezerForMissing = ^(NSArray<SGAutoMixTrackFeatures *> *remaining) {
             [stateLock lock];
             BOOL alreadyDone = finished;
             [stateLock unlock];
             if (alreadyDone || !remaining.count) {
-                finishOnce();
+                if (finishOnce) finishOnce();
                 return;
             }
             NSUInteger cap = MIN((NSUInteger)15, remaining.count);
             NSArray<SGAutoMixTrackFeatures *> *capped = [remaining subarrayWithRange:NSMakeRange(0, cap)];
+            NSArray<SGAutoMixTrackFeatures *> *rest = remaining.count > cap
+                ? [remaining subarrayWithRange:NSMakeRange(cap, remaining.count - cap)] : @[];
             // Rate-capped to at most 4 concurrent async Deezer lookups without retain cycles
             SGDeezerPump *pump = [SGDeezerPump new];
             pump.lock = stateLock;
             pump.items = capped;
             pump.onDone = ^(NSUInteger dHits) {
                 [stateLock lock];
-                deezerHits = dHits;
+                deezerHits += dHits;
+                BOOL alreadyDone = finished;
                 [stateLock unlock];
-                finishOnce();
+                if (alreadyDone) return;
+                void (^next)(NSArray<SGAutoMixTrackFeatures *> *) = weakDeezer;
+                if (rest.count && next) next(rest);
+                else if (finishOnce) finishOnce();
             };
             [pump start];
         };
+        weakDeezer = runDeezerForMissing;
 
-        NSUInteger batchEnd = MIN((NSUInteger)40, misses.count);
-        NSArray<SGAutoMixTrackFeatures *> *reccoBatch = [misses subarrayWithRange:NSMakeRange(0, batchEnd)];
-        asyncFetchReccoBeatsBatch(reccoBatch, ^(NSUInteger hits) {
-            [stateLock lock];
-            reccoHits = hits;
-            BOOL alreadyDone = finished;
-            [stateLock unlock];
-            if (alreadyDone) return;
-
+        __block NSUInteger reccoAt = 0;
+        __block void (^runRecco)(void) = nil;
+        __block void (^afterRecco)(void) = nil;
+        afterRecco = ^{
             NSMutableArray<SGAutoMixTrackFeatures *> *stillMissing = [NSMutableArray array];
             for (SGAutoMixTrackFeatures *f in misses) {
                 if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) {
                     [stillMissing addObject:f];
                 }
-                if (stillMissing.count >= 16) break;
             }
             if (!stillMissing.count) {
-                finishOnce();
+                if (finishOnce) finishOnce();
                 return;
             }
 
             SGAutoMixAppleBatchFeaturesBlock appleBatch = currentAppleBatchProvider();
             if (!appleBatch) {
-                runDeezerForMissing(stillMissing);
+                if (runDeezerForMissing) runDeezerForMissing(stillMissing);
+                else if (finishOnce) finishOnce();
                 return;
             }
 
-            NSMutableArray<NSDictionary *> *infos = [NSMutableArray arrayWithCapacity:stillMissing.count];
-            NSMutableDictionary<NSString *, SGAutoMixTrackFeatures *> *byURI = [NSMutableDictionary dictionary];
-            for (SGAutoMixTrackFeatures *f in stillMissing) {
-                if (!f.uri.length) continue;
-                byURI[f.uri] = f;
-                [infos addObject:@{
-                    @"uri": f.uri,
-                    @"title": f.title ?: @"",
-                    @"artist": f.artistName ?: @"",
-                    @"durationMs": @(f.durationMs),
-                    @"isrc": f.isrc ?: @"",
-                }];
-            }
-            if (!infos.count) {
-                runDeezerForMissing(stillMissing);
-                return;
-            }
-
-            appleBatch(infos, ^(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results) {
+            __block NSUInteger appleAt = 0;
+            __block void (^runApple)(void) = nil;
+            runApple = ^{
+                void (^alive)(void) = runApple;
                 [stateLock lock];
-                BOOL doneAlready = finished;
+                BOOL alreadyDone = finished;
                 [stateLock unlock];
-                if (doneAlready) return;
-
-                NSUInteger appleHits = 0;
-                for (NSString *uri in results) {
-                    SGAutoMixTrackFeatures *target = byURI[uri];
-                    if (target && applyAppleFeaturesDict(target, results[uri])) {
-                        appleHits++;
+                if (alreadyDone) { runApple = nil; return; }
+                if (appleAt >= stillMissing.count) {
+                    void (^deezer)(NSArray<SGAutoMixTrackFeatures *> *) = runDeezerForMissing;
+                    runApple = nil;
+                    NSMutableArray<SGAutoMixTrackFeatures *> *afterApple = [NSMutableArray array];
+                    for (SGAutoMixTrackFeatures *f in stillMissing) {
+                        if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) {
+                            [afterApple addObject:f];
+                        }
                     }
-                }
-                if (appleHits > 0) {
-                    [stateLock lock];
-                    reccoHits += appleHits;
-                    [stateLock unlock];
-                }
-
-                NSMutableArray<SGAutoMixTrackFeatures *> *afterApple = [NSMutableArray array];
-                for (SGAutoMixTrackFeatures *f in stillMissing) {
-                    if (!isfinite(f.fadeOutTempoBPM) || f.fadeOutTempoBPM <= 0) {
-                        [afterApple addObject:f];
+                    if (!afterApple.count) {
+                        if (finishOnce) finishOnce();
+                    } else if (deezer) {
+                        deezer(afterApple);
+                    } else if (finishOnce) {
+                        finishOnce();
                     }
-                }
-                if (!afterApple.count) {
-                    finishOnce();
                     return;
                 }
-                runDeezerForMissing(afterApple);
+                (void)alive;
+                NSUInteger end = MIN(appleAt + 16, stillMissing.count);
+                NSArray<SGAutoMixTrackFeatures *> *slice = [stillMissing subarrayWithRange:NSMakeRange(appleAt, end - appleAt)];
+                appleAt = end;
+                NSMutableArray<NSDictionary *> *infos = [NSMutableArray arrayWithCapacity:slice.count];
+                NSMutableDictionary<NSString *, SGAutoMixTrackFeatures *> *byURI = [NSMutableDictionary dictionary];
+                for (SGAutoMixTrackFeatures *f in slice) {
+                    if (!f.uri.length) continue;
+                    byURI[f.uri] = f;
+                    [infos addObject:@{
+                        @"uri": f.uri,
+                        @"title": f.title ?: @"",
+                        @"artist": f.artistName ?: @"",
+                        @"durationMs": @(f.durationMs),
+                        @"isrc": f.isrc ?: @"",
+                    }];
+                }
+                if (!infos.count) {
+                    if (runApple) runApple();
+                    else if (finishOnce) finishOnce();
+                    return;
+                }
+                appleBatch(infos, ^(NSDictionary<NSString *, NSDictionary<NSString *, NSNumber *> *> *results) {
+                    void (^again)(void) = runApple;
+                    [stateLock lock];
+                    BOOL doneAlready = finished;
+                    [stateLock unlock];
+                    if (doneAlready) { runApple = nil; return; }
+
+                    NSUInteger appleHits = 0;
+                    for (NSString *uri in results) {
+                        SGAutoMixTrackFeatures *target = byURI[uri];
+                        if (target && applyAppleFeaturesDict(target, results[uri])) {
+                            appleHits++;
+                        }
+                    }
+                    if (appleHits > 0) {
+                        [stateLock lock];
+                        reccoHits += appleHits;
+                        [stateLock unlock];
+                    }
+                    if (again) again();
+                    else if (finishOnce) finishOnce();
+                });
+            };
+            if (runApple) runApple();
+            else if (finishOnce) finishOnce();
+        };
+
+        runRecco = ^{
+            // Keep this block alive across runRecco = nil. The URL-session callback is otherwise
+            // the only owner, and clearing the cycle pointer can free the block before afterRecco runs.
+            void (^alive)(void) = runRecco;
+            [stateLock lock];
+            BOOL alreadyDone = finished;
+            [stateLock unlock];
+            if (alreadyDone) { runRecco = nil; return; }
+            if (reccoAt >= misses.count) {
+                void (^next)(void) = afterRecco;
+                runRecco = nil;
+                if (next) next();
+                else if (finishOnce) finishOnce();
+                return;
+            }
+            NSUInteger end = MIN(reccoAt + 40, misses.count);
+            NSArray<SGAutoMixTrackFeatures *> *reccoBatch = [misses subarrayWithRange:NSMakeRange(reccoAt, end - reccoAt)];
+            reccoAt = end;
+            asyncFetchReccoBeatsBatch(reccoBatch, ^(NSUInteger hits) {
+                void (^again)(void) = runRecco;
+                [stateLock lock];
+                reccoHits += hits;
+                BOOL doneAlready = finished;
+                [stateLock unlock];
+                if (doneAlready) { runRecco = nil; return; }
+                if (again) again();
+                else if (finishOnce) finishOnce();
             });
-        });
+            (void)alive;
+        };
+        if (runRecco) runRecco();
+        else if (finishOnce) finishOnce();
     });
 }
 

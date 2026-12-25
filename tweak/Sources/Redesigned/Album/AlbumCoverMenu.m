@@ -506,6 +506,10 @@ UIMenu *SGRAlbumCoverMenu(NSString *albumURI, NSString *artist, NSString *album)
                       animator:(id<UIContextMenuInteractionAnimating>)animator {
     [super contextMenuInteraction:interaction willDisplayMenuForConfiguration:configuration animator:animator];
     self.shown = YES;
+    __weak SGRCoverMenuAnchor *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (weak && weak.shown) weak.userInteractionEnabled = NO;
+    });
 }
 - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction willEndForConfiguration:(UIContextMenuConfiguration *)configuration
                       animator:(id<UIContextMenuInteractionAnimating>)animator {

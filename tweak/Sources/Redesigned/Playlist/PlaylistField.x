@@ -123,6 +123,10 @@ static SGRArtworkField *putFieldUnder(UIView *page) {
 // bottom of some playlists (This Is ...): Spotify mounts it as a plain UICollectionViewCell straight into the
 // list, outside visibleCells, where nothing else clears it and it sat on a black strip. Only the plain class:
 // the track cells are subclasses, which PlaylistRows.x already clears.
+static void clearPlaylistBottom(UIScrollView *list) {
+    SGRClearScrollAboveBars(list);
+}
+
 %group PlaylistList
 %hook SGRPlaylistList
 - (void)layoutSubviews {
@@ -132,6 +136,7 @@ static SGRArtworkField *putFieldUnder(UIView *page) {
     for (UIView *sub in list.subviews) {
         if ([sub isMemberOfClass:UICollectionViewCell.class]) SGRClearCellPaint(sub);
     }
+    clearPlaylistBottom(list);
 }
 %end
 
@@ -144,6 +149,7 @@ static SGRArtworkField *putFieldUnder(UIView *page) {
     UIView *list = (UIView *)self;
     if (![list.accessibilityIdentifier isEqualToString:SGRCollectionArtistListIdentifier]) return;
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
+    clearPlaylistBottom((UIScrollView *)list);
 }
 %end
 

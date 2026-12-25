@@ -398,6 +398,25 @@ static CGRect besideAvailable(UIView *layout, UIView *page, UIView *plane, CGRec
     return footprint;
 }
 
+// Cover Beside moves the info onto the content layout and keeps the resting column while the header
+// collapses. The layout shrinks with the header, but it does not clip, so the action row stayed drawn
+// over the track list (iPad, scrolled playlist). Clip only while that column is on the layout; the
+// stacked iPhone header keeps Spotify's own overflow.
+static char kBesideLayoutClip;
+static void clipBesideLayout(UIView *layout, BOOL beside) {
+    if (!layout) return;
+    NSNumber *saved = objc_getAssociatedObject(layout, &kBesideLayoutClip);
+    if (beside) {
+        if (!saved) {
+            objc_setAssociatedObject(layout, &kBesideLayoutClip, @(layout.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (!layout.clipsToBounds) layout.clipsToBounds = YES;
+    } else if (saved) {
+        layout.clipsToBounds = saved.boolValue;
+        objc_setAssociatedObject(layout, &kBesideLayoutClip, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static char kBesideCoverState;
 static void rememberBesideCover(UIView *layout, UIView *cover, BOOL beside) {
     SGRPlaylistBesideCover *state = objc_getAssociatedObject(layout, &kBesideCoverState);
@@ -885,6 +904,7 @@ static void applyHeader(UIView *layout) {
     UIView *block = blockIn(layout, cover, fullbleed);
     if (!block) {
         rememberBesideCover(layout, nil, NO);
+        clipBesideLayout(layout, NO);
         return;
     }
 
@@ -940,6 +960,7 @@ static void applyHeader(UIView *layout) {
         SGRPinnedDownload(page, &kPinnedDownloadKey, download.hidden ? nil : download.source);
     }
     rememberBesideCover(layout, cover, !CGRectIsEmpty(beside));
+    clipBesideLayout(layout, info.sgr_coverBeside);
     CGFloat reach = rest - SGRHeaderInfoBottom - [info contentHeightForWidth:headerRoot.bounds.size.width] + SGRHeaderInfoTitleRise;
     if (cover) applyHero(layout, cover, plane, block, reach, stretch, beside);
     // Liked Songs has no cover at all, so there is nothing for its page to wait for once it has its title.
@@ -986,7 +1007,13 @@ static UIView *layoutIn(UIView *root) {
     %orig;
     UIView *button = (UIView *)self;
     if (button.layer.hidden || ![button.accessibilityIdentifier isEqualToString:@"header-play-button"]) return;
-    if (SGRPlaylistHeaderOf(button)) SGRConcealView(button);
+    if (SGRPlaylistHeaderOf(button)) {
+        SGRConcealView(button);
+        // The play button can arrive after showPlaylist ran with no source; refresh so the mod capsule appears.
+        UIView *layout = button.superview;
+        while (layout && !SGRPlaylistHeaderOf(layout)) layout = layout.superview;
+        if (layout) applyHeader(layout);
+    }
 }
 %end
 

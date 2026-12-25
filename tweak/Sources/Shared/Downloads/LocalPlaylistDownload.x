@@ -9,12 +9,24 @@
 #import "Shared/AdBlock/AdBlock.h"
 #import "Downloads.h"
 
-static void sg_localDownloadPopup(void) {
+static BOOL sg_forwardPlaylistDownload;
+
+static void sg_localDownloadPopup(UIButton *button, SEL action, id target, UIEvent *event) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"downloads.local_playlist.popup.title", @"Playlist downloading")
         message:SGL(@"downloads.local_playlist.popup.message", @"Native playlist downloading is server-sided and is not available with this tweak. You can download podcast episodes and local playlists though.")
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.ok", @"OK") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"downloads.local_playlist.popup.action", @"Download local playlist") style:UIAlertActionStyleDefault handler:nil]];
+    __weak UIButton *weakButton = button;
+    [alert addAction:[UIAlertAction actionWithTitle:SGL(@"downloads.local_playlist.popup.action", @"Download local playlist") style:UIAlertActionStyleDefault handler:^(UIAlertAction *picked) {
+        (void)picked;
+        UIButton *live = weakButton;
+        if (!live) return;
+        // The tap was held back so Spotify would not start a server-sided playlist download.
+        // Local playlist sync is Spotify's own button, so send that tap through.
+        sg_forwardPlaylistDownload = YES;
+        [live sendAction:action to:target forEvent:event];
+        sg_forwardPlaylistDownload = NO;
+    }]];
     SGPresentDark(alert);
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
@@ -48,10 +60,10 @@ static BOOL sg_isPlaylistDownloadButton(UIView *view) {
 
 %hook UIButton
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
-    if (action == NSSelectorFromString(@"performAction") && sg_isPlaylistDownloadButton(self)) {
+    if (!sg_forwardPlaylistDownload && action == NSSelectorFromString(@"performAction") && sg_isPlaylistDownloadButton(self)) {
         if (!SGEnabled(SGKeyLocalPlaylistDownload)) return;
         if (!SGDownloadsAvailable() && !SGHidden(SGKeyFakePremium)) {
-            sg_localDownloadPopup();
+            sg_localDownloadPopup(self, action, target, event);
             return;
         }
     }

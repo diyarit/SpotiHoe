@@ -1,6 +1,8 @@
 #import "PageZoom.h"
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRField.h"
+#import <objc/runtime.h>
+#import <objc/message.h>
 
 @interface UIViewController (SGRPageZoomPage)
 - (NSURL *)URI;
@@ -126,31 +128,25 @@ void SGRPageZoomLayoutChrome(UIView *chrome) {
     }
 }
 
-static BOOL ownedBarItems(UIView *view, UINavigationItem *destination, UIBarButtonItem *back, BOOL *found) {
+// iOS 27 puts every platter in one NavigationBarPlatterContainer, including the outgoing page's.
+// Walk the whole tree: a foreign item must not hide a destination item that sits beside it.
+static void inspectBarItems(UIView *view, UINavigationItem *destination, UIBarButtonItem *back, BOOL *owned, BOOL *foreign) {
     for (UIBarButtonItem *custom in destination.leftBarButtonItems)
-        if (custom.customView == view) *found = YES;
+        if (custom.customView == view) *owned = YES;
     for (UIBarButtonItem *custom in destination.rightBarButtonItems)
-        if (custom.customView == view) *found = YES;
+        if (custom.customView == view) *owned = YES;
     UIBarButtonItem *item = [barItems objectForKey:view];
     if (item) {
-        if (item != back && ![destination.leftBarButtonItems containsObject:item] &&
-            ![destination.rightBarButtonItems containsObject:item]) return NO;
-        *found = YES;
+        if (item == back || [destination.leftBarButtonItems containsObject:item] ||
+            [destination.rightBarButtonItems containsObject:item]) *owned = YES;
+        else *foreign = YES;
     }
-    for (UIView *child in view.subviews)
-        if (!ownedBarItems(child, destination, back, found)) return NO;
-    return YES;
+    for (UIView *child in view.subviews) inspectBarItems(child, destination, back, owned, foreign);
 }
 
 @implementation SGRPageZoomAnimator
-- (void)captureChrome:(UIView *)view {
-    if (!view || self.revealing || !self.chrome || objc_getAssociatedObject(view, &chromeKey)) return;
-    if (view != self.destinationItem.titleView) {
-        NSString *name = NSStringFromClass(view.class);
-        if (![name isEqualToString:@"_UINavigationBarPlatterView"] && ![name isEqualToString:@"UIKit.NavigationBarPlatterContainer"]) return;
-        BOOL found = NO;
-        if (!ownedBarItems(view, self.destinationItem, self.backItem, &found) || !found) return;
-    }
+- (void)hideChrome:(UIView *)view {
+    if (!view || objc_getAssociatedObject(view, &chromeKey)) return;
     SGRPageZoomChrome *state = [SGRPageZoomChrome new];
     state.view = view;
     state.alpha = view.alpha;
@@ -158,17 +154,49 @@ static BOOL ownedBarItems(UIView *view, UINavigationItem *destination, UIBarButt
     objc_setAssociatedObject(view, &chromeKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     view.alpha = 0;
 }
+- (void)captureChrome:(UIView *)view {
+    if (!view || self.revealing || !self.chrome || objc_getAssociatedObject(view, &chromeKey)) return;
+    if (view != self.destinationItem.titleView) {
+        NSString *name = NSStringFromClass(view.class);
+        if (![name isEqualToString:@"_UINavigationBarPlatterView"] && ![name isEqualToString:@"UIKit.NavigationBarPlatterContainer"]) return;
+        BOOL owned = NO, foreign = NO;
+        inspectBarItems(view, self.destinationItem, self.backItem, &owned, &foreign);
+        if (!owned) return;
+        // A shared container also holds the outgoing page. Hide only the destination platters.
+        if (foreign) {
+            for (UIView *child in view.subviews) [self captureOwnedPlatter:child];
+            return;
+        }
+    }
+    [self hideChrome:view];
+}
+- (void)captureOwnedPlatter:(UIView *)view {
+    if (!view || self.revealing || !self.chrome || objc_getAssociatedObject(view, &chromeKey)) return;
+    BOOL owned = NO, foreign = NO;
+    inspectBarItems(view, self.destinationItem, self.backItem, &owned, &foreign);
+    if (owned && !foreign) {
+        [self hideChrome:view];
+        return;
+    }
+    if (owned) for (UIView *child in view.subviews) [self captureOwnedPlatter:child];
+}
 - (void)captureChromeIn:(UIView *)view {
     [self captureChrome:view];
     for (UIView *child in view.subviews) [self captureChromeIn:child];
 }
 - (void)restoreChrome {
-    objc_setAssociatedObject(self.navigation, &activeAnimatorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (self.navigation && objc_getAssociatedObject(self.navigation, &activeAnimatorKey) == self)
+        objc_setAssociatedObject(self.navigation, &activeAnimatorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     for (SGRPageZoomChrome *state in self.chrome) {
         objc_setAssociatedObject(state.view, &chromeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         state.view.alpha = state.alpha;
     }
     self.chrome = nil;
+}
+- (void)dealloc {
+    [_readinessLink invalidate];
+    _readinessLink = nil;
+    [self restoreChrome];
 }
 - (void)layoutArtworkInCarrier:(UIView *)carrier {
     if (!self.pushing) {
@@ -350,6 +378,17 @@ static BOOL ownedBarItems(UIView *view, UINavigationItem *destination, UIBarButt
         [self.readinessLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         [self checkContent:nil];
     }
+    // If a transition is torn down without one of its animation completions, restore the chrome and finish.
+    __weak SGRPageZoomAnimator *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SGRPageZoomAnimator *strong = weakSelf;
+        if (!strong || !strong.completion) return;
+        [strong.readinessLink invalidate];
+        strong.readinessLink = nil;
+        strong.springFinished = YES;
+        strong.revealFinished = YES;
+        [strong finishIfReady];
+    });
 }
 @end
 
@@ -470,4 +509,22 @@ void SGRPageZoomPrepare(UINavigationController *navigation, UIViewController *pa
             navigation.delegate = (id)proxy;
         }
     }
+}
+
+// iOS 27 creates the destination platter after the push starts, inside NavigationBarPlatterContainer.
+// Its layout is the moment that platter can be hidden; iOS 26 still reports through _UINavigationBarPlatterView.
+__attribute__((constructor)) static void SGRPageZoomWatchPlatterContainer(void) {
+    Class cls = NSClassFromString(@"UIKit.NavigationBarPlatterContainer");
+    if (!cls) return;
+    SEL selector = @selector(layoutSubviews);
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return;
+    IMP original = method_getImplementation(method);
+    IMP replacement = imp_implementationWithBlock(^(UIView *view) {
+        ((void (*)(id, SEL))original)(view, selector);
+        SGRPageZoomLayoutChrome(view);
+    });
+    // The container may inherit layoutSubviews. Add the override on this class only.
+    if (!class_addMethod(cls, selector, replacement, method_getTypeEncoding(method)))
+        method_setImplementation(class_getInstanceMethod(cls, selector), replacement);
 }

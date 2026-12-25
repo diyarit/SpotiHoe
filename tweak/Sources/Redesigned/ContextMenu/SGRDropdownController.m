@@ -143,7 +143,7 @@ void SGRDropdownReturnFocus(UIView *trigger) {
     }];
     [self.motion addCompletion:^(UIViewAnimatingPosition position) {
         weak.motion = nil;
-        if (position == UIViewAnimatingPositionEnd && finished) finished();
+        if ((position == UIViewAnimatingPositionEnd || !open) && finished) finished();
     }];
     [self.motion startAnimation];
 }
@@ -165,6 +165,12 @@ void SGRDropdownReturnFocus(UIView *trigger) {
     self.closing = YES;
     __weak SGRDropdown *weak = self;
     [self animateOpen:NO from:[self.source convertRect:self.source.bounds toView:self] finished:^{ [weak finish:action]; }];
+    // A full-window overlay whose close completion was lost would swallow every touch until restart.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SGRDropdown *strong = weak;
+        if (!strong || !strong.closing || !strong.host) return;
+        if (objc_getAssociatedObject(strong.host, &kShowing) == strong) [strong finish:action];
+    });
 }
 - (void)outside { [self close:nil]; }
 - (BOOL)accessibilityPerformEscape {
@@ -248,6 +254,7 @@ void SGRDropdownReturnFocus(UIView *trigger) {
             } else {
                 __block __weak UIButton *source;
                 source = [self row:menu.title image:menu.image subtitle:menu.subtitle stack:stack tap:^{
+                    if (weak.closing) return;
                     CGRect rect = [source convertRect:source.bounds toView:weak];
                     [weak.origins addObject:[NSValue valueWithCGRect:rect]];
                     [weak.pages addObject:menu];

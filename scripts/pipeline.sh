@@ -37,6 +37,11 @@ FLEX_DEB="$ROOT/vendor/com.hopeless.autoflex_0.0.1_iphoneos-arm.deb"
 # exist and nothing opens. Set BUNDLE_ID only if you know it matches your App ID; scripts/install.sh
 # reads that App ID out of the profile and can do it safely.
 BUNDLE_ID="${BUNDLE_ID:-}"
+if [ -n "$BUNDLE_ID" ]; then
+  case "$BUNDLE_ID" in
+    *\**|*' '*|*$'\t'*) echo "invalid BUNDLE_ID: $BUNDLE_ID" >&2; exit 1 ;;
+  esac
+fi
 
 IN="" OUT="" WITH_FLEX=1 INSTALL=0 NAME="" ICON="" KEEP_WATCH="" PIXIE="${PIXIE:-1}" NO_PLUGINS=0 CLEAN=0 PREBUILT=""
 while [ $# -gt 0 ]; do
@@ -242,6 +247,19 @@ echo "==> injecting"
 WATCH=(-w)
 [ -n "$KEEP_WATCH" ] && WATCH=()
 cyan -i "$IN" -o "$APP" -f "${FILES[@]}" -l "$OVERLAY" ${BUNDLE_ID:+-b "$BUNDLE_ID"} ${NAME:+-n "$NAME"} ${ICON:+-k "$ICON"} ${WATCH[@]+"${WATCH[@]}"} -s -u --overwrite
+
+# Extension IDs must stay under the host bundle id the signer will use.
+HOST_ID="$(plutil -extract CFBundleIdentifier raw -o - "$APP/Info.plist" 2>/dev/null || true)"
+if [ -n "$HOST_ID" ]; then
+  for EXT_PLIST in "$APP"/PlugIns/*.appex/Info.plist; do
+    [ -f "$EXT_PLIST" ] || continue
+    EXT_ID="$(plutil -extract CFBundleIdentifier raw -o - "$EXT_PLIST" 2>/dev/null || true)"
+    case "$EXT_ID" in
+      "$HOST_ID".*) ;;
+      *) echo "extension $EXT_PLIST has bundle id ${EXT_ID:-?}, not under $HOST_ID" >&2; exit 1 ;;
+    esac
+  done
+fi
 
 if [ "$WIREGUARD" = 1 ]; then
   if [ -n "$PREBUILT" ]; then

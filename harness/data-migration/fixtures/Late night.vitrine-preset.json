@@ -1,9 +1,0 @@
-{
-  "format" : "vitrine.audio-preset",
-  "name" : "Late night",
-  "values" : {
-    "spotihoe.dsp.bass" : true,
-    "spotihoe.dsp.bass.gain" : 9
-  },
-  "version" : 1
-}

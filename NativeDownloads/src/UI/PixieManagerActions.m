@@ -68,11 +68,11 @@ static void SAPMessage(NSString *message) {
 }
 
 static __weak UIAlertController *SAPDownloadAlert;
-static void SAPDownloadMessage(NSString *message) {
+static void SAPDownloadMessageTitled(NSString *title, NSString *message) {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     UIAlertController *current = SAPDownloadAlert;
-    if (current && !current.isBeingDismissed) { current.message = message; return; }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SAPL(@"settings.pixie.action.download_current_track",@"Download current track") message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (current && !current.isBeingDismissed) { current.title = title; current.message = message; return; }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SAPL(@"common.ok",@"OK") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){[NSNotificationCenter.defaultCenter postNotificationName:@"SAPDownloadSettingsChanged" object:nil];}]];
     SAPDownloadAlert = alert;
     SAPPresent(alert);
@@ -247,9 +247,9 @@ static NSDictionary *SAPSourceReport(void) {
             });break;
         }
 
-        case SAPSettingsDownload: SAPDownloadCurrentTrack(^(NSString *text){SAPDownloadMessage(text);});break;
-        case SAPSettingsDownloadAlbum: SAPDownloadCurrentAlbum(^(NSString *text){SAPDownloadMessage(text);});break;
-        case SAPSettingsVerify: SAPVerifyCurrentTrack(^(NSString *text){SAPDownloadMessage(text);});break;
+        case SAPSettingsDownload: SAPDownloadCurrentTrack(^(NSString *text){SAPDownloadMessageTitled(SAPL(@"settings.pixie.action.download_current_track",@"Download current track"), text);});break;
+        case SAPSettingsDownloadAlbum: SAPDownloadCurrentAlbum(^(NSString *text){SAPDownloadMessageTitled(SAPL(@"settings.pixie.action.download_current_album",@"Download current track's album"), text);});break;
+        case SAPSettingsVerify: SAPVerifyCurrentTrack(^(NSString *text){SAPDownloadMessageTitled(SAPL(@"settings.pixie.action.verify_current_track",@"Check current track"), text);});break;
         case SAPSettingsCancelDownload: SAPCancelTrackDownload();break;
         case SAPSettingsRefreshJournal: SAPJournalRefresh(@"settings");break;
         case SAPSettingsExportJournal: {

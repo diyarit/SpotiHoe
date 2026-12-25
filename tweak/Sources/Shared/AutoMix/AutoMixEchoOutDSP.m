@@ -317,6 +317,11 @@ BOOL SGAutoMixEchoOutDSPIsTailing(void) {
     return atomic_load_explicit(&sg_mode, memory_order_acquire) == SGEchoModeEchoTail;
 }
 
+BOOL SGAutoMixEchoOutDSPIsArmed(void) {
+    int mode = atomic_load_explicit(&sg_mode, memory_order_acquire);
+    return mode == SGEchoModeArmed || mode == SGEchoModeCapturing || mode == SGEchoModeEchoTail;
+}
+
 NSString *SGAutoMixEchoOutDSPStatus(void) {
     int mode = atomic_load_explicit(&sg_mode, memory_order_acquire);
     switch (mode) {

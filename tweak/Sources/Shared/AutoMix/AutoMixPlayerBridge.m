@@ -299,7 +299,7 @@ static const NSTimeInterval kSGAutoMixSkipSeekDelays[] = {0.08, 0.15, 0.22, 0.35
 }
 @end
 
-void SGAutoMixPlayerBridgeSkipAndSeek(NSString *expectedTrackURI, double targetSeconds, void (^completion)(BOOL ok)) {
+void SGAutoMixPlayerBridgeSkipAndSeek(NSString *fromURI, NSString *expectedTrackURI, double targetSeconds, void (^completion)(BOOL ok)) {
     void (^done)(BOOL) = ^(BOOL ok) {
         if (!completion) return;
         if (NSThread.isMainThread) completion(ok);
@@ -314,25 +314,33 @@ void SGAutoMixPlayerBridgeSkipAndSeek(NSString *expectedTrackURI, double targetS
         }
         id beforeState = safeGet(player, @"state") ?: SGPlayerState();
         NSString *previousURI = SGURIString(safeGet(safeGet(beforeState, @"track"), @"URI"));
-        SEL skipSel = NSSelectorFromString(@"skipToNextTrack");
-        SEL skipOptsSel = NSSelectorFromString(@"skipToNextTrackWithOptions:");
-        BOOL skipped = NO;
-        @try {
-            if ([player respondsToSelector:skipOptsSel]) {
-                ((id (*)(id, SEL, id))objc_msgSend)(player, skipOptsSel, nil);
-                skipped = YES;
-            } else if ([player respondsToSelector:skipSel]) {
-                ((void (*)(id, SEL))objc_msgSend)(player, skipSel);
-                skipped = YES;
-            }
-        } @catch (NSException *exception) {
-            SGLog(@"automix: skipToNextTrack failed: %@", exception.reason);
-        }
-        if (!skipped) {
+        BOOL alreadyOnTarget = expectedTrackURI.length && [previousURI isEqualToString:expectedTrackURI];
+        if (!alreadyOnTarget && fromURI.length && previousURI.length && ![previousURI isEqualToString:fromURI]) {
+            SGLog(@"automix: skip refused, %@ left the pair %@ -> %@", previousURI, fromURI, expectedTrackURI);
             done(NO);
             return;
         }
-        SGLog(@"automix: skip to %@ at %.2f s", expectedTrackURI, targetSeconds);
+        if (!alreadyOnTarget) {
+            SEL skipSel = NSSelectorFromString(@"skipToNextTrack");
+            SEL skipOptsSel = NSSelectorFromString(@"skipToNextTrackWithOptions:");
+            BOOL skipped = NO;
+            @try {
+                if ([player respondsToSelector:skipOptsSel]) {
+                    ((id (*)(id, SEL, id))objc_msgSend)(player, skipOptsSel, nil);
+                    skipped = YES;
+                } else if ([player respondsToSelector:skipSel]) {
+                    ((void (*)(id, SEL))objc_msgSend)(player, skipSel);
+                    skipped = YES;
+                }
+            } @catch (NSException *exception) {
+                SGLog(@"automix: skipToNextTrack failed: %@", exception.reason);
+            }
+            if (!skipped) {
+                done(NO);
+                return;
+            }
+            SGLog(@"automix: skip to %@ at %.2f s", expectedTrackURI, targetSeconds);
+        }
         if (targetSeconds <= 0.05) {
             done(YES);
             return;

@@ -1357,6 +1357,11 @@ static void replace(void) {
 // Preserve the visible page for the compact close before putting the thumbnail away.
 - (void)viewWillDisappear:(BOOL)animated {
     forgetPreview();
+    if (sg_wide) {
+        leaveWide(sg_host);
+        sg_moving = NO;
+        sg_preparingFade = NO;
+    }
     if (sg_open && !sg_wide) {
         BOOL queuePage = sg_queuePage;
         UIViewController *player = (UIViewController *)self;

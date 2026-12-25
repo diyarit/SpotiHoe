@@ -427,7 +427,11 @@ UIViewController *SGDownloadsSettingsPage(void) {
 
     SGModRow *download = symbolRow(SGActionRow(SGL(@"settings.downloads.action.download", @"Download current track"), SGL(@"settings.downloads.action.download.subtitle", @"The song playing right now"), ^{ SGDownloadsDownloadCurrentTrack(); }), @"arrow.down.circle.fill", nil);
     download.visible = ^BOOL { return !SGDownloadsActive(); };
-    SGModRow *status = symbolRow(SGActionRow(SGL(@"settings.downloads.action.status", @"Track download status"), SGL(@"settings.downloads.action.status.subtitle", @"A download is running"), ^{ SGDownloadsDownloadCurrentTrack(); }), @"arrow.down.circle.fill", nil);
+    NSString *downloadSummary = SGDownloadsSummary();
+    NSRange summaryBreak = [downloadSummary rangeOfString:@"\n"];
+    NSString *statusSubtitle = summaryBreak.location != NSNotFound ? [downloadSummary substringFromIndex:summaryBreak.location + 1] : downloadSummary;
+    if (!statusSubtitle.length) statusSubtitle = SGL(@"settings.downloads.action.status.subtitle", @"A download is running");
+    SGModRow *status = symbolRow(SGActionRow(SGL(@"settings.downloads.action.status", @"Track download status"), statusSubtitle, ^{ SGDownloadsDownloadCurrentTrack(); }), @"arrow.down.circle.fill", nil);
     status.visible = ^BOOL { return SGDownloadsActive(); };
     SGModRow *album = symbolRow(SGActionRow(SGL(@"settings.downloads.action.album", @"Download current track's album"), SGL(@"settings.downloads.action.album.subtitle", @"Every track on its album"), ^{ SGDownloadsDownloadCurrentAlbum(); }), @"square.stack.fill", nil);
     SGModRow *check = symbolRow(SGActionRow(SGL(@"settings.downloads.action.check", @"Check current track"), SGL(@"settings.downloads.action.check.subtitle", @"Is it saved for offline listening?"), ^{ SGDownloadsCheckCurrentTrack(); }), @"checkmark.circle.fill", nil);

@@ -71,7 +71,9 @@ static NSString *flagState(const SGFlagDef *flag, id value) {
         NSString *key = @(_catalog.entries[i].key);
         BOOL match = YES;
         for (NSString *word in words) match = match && (!word.length || [key containsString:word]);
-        if (match) [overrides[key] ? forced : rest addObject:@(i)];
+        BOOL beats = NO;
+        BOOL locked = SGLockedFlagValue(key, &beats) != nil && beats;
+        if (match) [overrides[key] || locked ? forced : rest addObject:@(i)];
     }
     _overrides = overrides;
     _shown = [forced arrayByAddingObjectsFromArray:rest];
@@ -100,16 +102,21 @@ static NSString *flagState(const SGFlagDef *flag, id value) {
     NSString *key = @(flag->key);
     NSUInteger dot = [key rangeOfString:@"."].location;
     id value = _overrides[key];
+    BOOL beats = NO;
+    id locked = SGLockedFlagValue(key, &beats);
+    BOOL isLocked = locked != nil && beats;
+    id shown = isLocked ? locked : value;
 
     SGFillCell(cell, [key substringFromIndex:dot + 1],
-             [NSString stringWithFormat:@"%@ · %@", [key substringToIndex:dot], flagState(flag, value)],
-             value ? SGGreen() : nil, nil);
+             [NSString stringWithFormat:@"%@ · %@", [key substringToIndex:dot], flagState(flag, shown)],
+             isLocked ? SGGreen() : value ? SGGreen() : nil, nil);
     cell.backgroundColor = UIColor.clearColor;
-    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.selectionStyle = isLocked ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
 
     if (flag->type == SGFlagBool) {
         UISegmentedControl *control = [[UISegmentedControl alloc] initWithItems:@[SGL(@"settings.flags.segment.choice.auto", @"Auto"), SGL(@"common.off", @"Off"), SGL(@"common.on", @"On")]];
-        control.selectedSegmentIndex = value ? ([value boolValue] ? 2 : 1) : 0;
+        control.selectedSegmentIndex = shown ? ([shown boolValue] ? 2 : 1) : 0;
+        control.enabled = !isLocked;
         control.selectedSegmentTintColor = SGGreen();
         // Capped, so the segments leave the flag's name its room at the accessibility sizes.
         UIFont *font = SGCappedFont(SGSubtitleFont(), 15);
@@ -131,6 +138,8 @@ static NSString *flagState(const SGFlagDef *flag, id value) {
 }
 
 - (void)store:(id)value forKey:(NSString *)key row:(NSInteger)row {
+    BOOL beats = NO;
+    if (SGLockedFlagValue(key, &beats) && beats) return;
     SGSetFlagOverride(key, value);
     NSMutableDictionary *overrides = [_overrides mutableCopy];
     overrides[key] = value;
@@ -142,6 +151,8 @@ static NSString *flagState(const SGFlagDef *flag, id value) {
     [table deselectRowAtIndexPath:path animated:YES];
     const SGFlagDef *flag = [self flagAt:path.row];
     if (flag->type == SGFlagBool) return;
+    BOOL beats = NO;
+    if (SGLockedFlagValue(@(flag->key), &beats) && beats) return;
     NSString *key = @(flag->key);
     id value = _overrides[key];
     NSString *hint = flag->type == SGFlagUnknown ? SGL(@"settings.flags.edit.hint.unknown", @"true or false, a number, or a text value") : flagState(flag, value);

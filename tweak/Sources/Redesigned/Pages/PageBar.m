@@ -64,7 +64,8 @@ void SGRLayoutPageBar(UINavigationBar *bar) {
     if (bar.overrideUserInterfaceStyle != UIUserInterfaceStyleDark) bar.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIView *content = nil, *background = nil;
     for (UIView *sub in bar.subviews) {
-        if ([sub isKindOfClass:NSClassFromString(@"_UINavigationBarContentView")]) content = sub;
+        NSString *contentName = NSStringFromClass(sub.class);
+        if ([contentName isEqualToString:@"_UINavigationBarContentView"] || [contentName isEqualToString:@"UIKit.NavigationBarContentView"]) content = sub;
         else if ([sub isKindOfClass:NSClassFromString(@"_UIBarBackground")]) background = sub;
     }
     NSUInteger used = 0;

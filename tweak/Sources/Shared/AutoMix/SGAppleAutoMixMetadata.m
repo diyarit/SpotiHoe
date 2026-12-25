@@ -402,7 +402,9 @@ static NSArray<SGAppleAutoMixSpeedPoint *> *SGBuildSpeedPoints(NSArray<NSDiction
         double sB = SGMap(t, inMap->y, inMap->x, SGValidRate(inMap->rateStart), SGValidRate(inMap->rateEnd));
         double rA = SGValidRate(SGEvaluatePoints(outRate, sA, 1.0));
         double rB = SGValidRate(SGEvaluatePoints(inRate, sB, 1.0));
-        double ratio = SGClamp(rB / rA, 0.75, 1.33);
+        // A relaxed song should stay close to its own tempo. Dual-Deck already stops at 8%;
+        // the Apple path used to stretch as far as 33%, which races a slow track.
+        double ratio = SGClamp(rB / rA, 0.94, 1.06);
         speeds[i] = ratio;
         positions[i] = (i == 0) ? 0 : (int64_t)llround(sB * 1000.0);
         if (ratio < minSpeed) minSpeed = ratio;
@@ -1019,7 +1021,7 @@ NSString *SGAppleAutoMixSpeedAutomationJSON(NSDictionary *incoming, double speed
     if (![incoming isKindOfClass:NSDictionary.class]) return nil;
     if (!(speedA > 0.01 && speedA < 4.0)) speedA = 1.0;
     if (!(speedB > 0.01 && speedB < 4.0)) speedB = 1.0;
-    double ratio = speedB / speedA;
+    double ratio = SGClamp(speedB / speedA, 0.94, 1.06);
     if (!isfinite(ratio) || ratio <= 0 || fabs(ratio - 1.0) <= 0.0001) return nil;
     double start = SGDouble(incoming[@"audio.fade_in_start_time"], NAN);
     double duration = SGDouble(incoming[@"audio.fade_in_duration"], NAN);

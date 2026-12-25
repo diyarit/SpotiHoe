@@ -23,6 +23,21 @@ static NSURL *logFile(void) {
             URLByAppendingPathComponent:@"diagnostics.log"];
 }
 
+static const NSUInteger kFlushBytes = 16 * 1024;
+static NSMutableData *sg_pendingLog;
+static BOOL sg_flushScheduled;
+
+static void flushLog(void);
+
+static void scheduleFlush(void) {
+    if (sg_flushScheduled) return;
+    sg_flushScheduled = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), logQueue(), ^{
+        sg_flushScheduled = NO;
+        flushLog();
+    });
+}
+
 static void appendLog(NSString *message) {
     static NSDateFormatter *formatter;
     if (!formatter) {
@@ -31,7 +46,16 @@ static void appendLog(NSString *message) {
         formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSS";
     }
     NSString *line = [NSString stringWithFormat:@"%@ [spotihoe] %@\n", [formatter stringFromDate:NSDate.date], message];
-    NSData *addition = [line dataUsingEncoding:NSUTF8StringEncoding];
+    if (!sg_pendingLog) sg_pendingLog = [NSMutableData data];
+    [sg_pendingLog appendData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    if (sg_pendingLog.length >= kFlushBytes) flushLog();
+    else scheduleFlush();
+}
+
+static void flushLog(void) {
+    if (!sg_pendingLog.length) return;
+    NSData *addition = [sg_pendingLog copy];
+    sg_pendingLog = [NSMutableData data];
     NSURL *url = logFile();
     NSError *error = nil;
     if (![NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
@@ -105,6 +129,7 @@ __attribute__((visibility("default"))) void SGLogPersist(NSString *line) {
 NSString *SGLogContents(void) {
     __block NSString *contents = @"";
     dispatch_block_t read = ^{
+        flushLog();
         NSError *error = nil;
         NSString *text = [NSString stringWithContentsOfURL:logFile() encoding:NSUTF8StringEncoding error:&error];
         if (text) contents = text;

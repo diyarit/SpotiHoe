@@ -25,21 +25,34 @@ BOOL SGPixieReloadEngine(void) {
     return NO;
 }
 
+static void registerRemoteDownloadFlags(void) {
+    static BOOL registered;
+    if (registered) return;
+    registered = YES;
+    // Pixie's own Manage downloads screen and device list need these Spotify flags.
+    SGRegisterFlagForcer(NO, ^id(NSString *key) {
+        return [key isEqualToString:@"ios-feature-remotedownloads-ui.enable_remote_downloads"] ||
+               [key isEqualToString:@"ios-feature-remotedownloads-offline2.enable_manager"] ||
+               [key isEqualToString:@"ios-feature-remotedownloads-offline2.enable_all_devices"] ? @YES : nil;
+    }, nil);
+}
+
 static SGPixieTrackDownloader downloader(void) {
     static SGPixieTrackDownloader download;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    // A signer can drop the load command. Reload downloads engine maps the companion later, so a
+    // miss is looked up again instead of staying cached for the rest of the launch.
+    if (!download) {
         SGPixieReloadEngine();
         download = dlsym(RTLD_DEFAULT, "SAPDownloadTrack");
-    });
+        if (download) registerRemoteDownloadFlags();
+    }
     return download;
 }
 
 typedef void (*SGPixieArtistPicker)(NSString *, NSString *, UIViewController *);
 static SGPixieArtistPicker artistPicker(void) {
     static SGPixieArtistPicker show;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ show = dlsym(RTLD_DEFAULT, "SAPShowArtistDownloads"); });
+    if (!show) show = dlsym(RTLD_DEFAULT, "SAPShowArtistDownloads");
     return show;
 }
 
@@ -54,14 +67,9 @@ void SGPixieShowArtistDownloads(NSString *uri, NSString *name, UIViewController 
 
 // With Pixie in the IPA, Spotify's own Manage downloads screen and its list of devices. An override from the
 // All flags page still wins. dyld maps every image before running initializers, so Pixie is found here.
+// A late reload registers the same flags from downloader().
 __attribute__((constructor)) static void forceRemoteDownloads(void) {
     if (!downloader()) return;
-    // Pixie's own Manage downloads screen and device list need these Spotify flags.
-    SGRegisterFlagForcer(NO, ^id(NSString *key) {
-        return [key isEqualToString:@"ios-feature-remotedownloads-ui.enable_remote_downloads"] ||
-               [key isEqualToString:@"ios-feature-remotedownloads-offline2.enable_manager"] ||
-               [key isEqualToString:@"ios-feature-remotedownloads-offline2.enable_all_devices"] ? @YES : nil;
-    }, nil);
 }
 
 BOOL SGPixieCanDownloadTrack(NSString *uri) {
@@ -84,8 +92,7 @@ void SGPixieDownloadTrack(NSString *uri, NSString *title) {
 
 void SGPixieReadTrackState(NSString *uri, NSTimeInterval timeout, void (^done)(SGPixieTrackState state)) {
     static SGPixieStateReader read;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ read = dlsym(RTLD_DEFAULT, "SAPReadTrackOfflineState"); });
+    if (!read) read = dlsym(RTLD_DEFAULT, "SAPReadTrackOfflineState");
     if (!read || !SGPixieCanDownloadTrack(uri)) {
         dispatch_async(dispatch_get_main_queue(), ^{ done(SGPixieTrackUnknown); });
         return;

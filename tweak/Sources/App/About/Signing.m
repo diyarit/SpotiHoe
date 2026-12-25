@@ -45,10 +45,18 @@ NSString *SGSigningAppIdentifier(void) {
 }
 #endif
 
+// Wildcard App IDs ("*" or "com.example.*") launch the app they are signed into, so they are sound.
+BOOL SGSigningIdentifierCoversBundle(NSString *appID, NSString *bundleID) {
+    if (!appID.length || !bundleID.length) return NO;
+    if ([appID isEqualToString:bundleID] || [appID isEqualToString:@"*"]) return YES;
+    if (![appID hasSuffix:@"*"]) return NO;
+    return [bundleID hasPrefix:[appID substringToIndex:appID.length - 1]];
+}
+
 // Unreadable counts as fine: a guess here would cry wolf at a build that works.
 BOOL SGSigningOpensFromLockScreen(void) {
     NSString *appID = SGSigningAppIdentifier();
-    return !appID || [appID isEqualToString:NSBundle.mainBundle.bundleIdentifier];
+    return !appID || SGSigningIdentifierCoversBundle(appID, NSBundle.mainBundle.bundleIdentifier);
 }
 
 // The fix is one string, so the sheet leads with it and Copy is the first action: whoever reads this

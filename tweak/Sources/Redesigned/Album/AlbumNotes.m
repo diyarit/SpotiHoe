@@ -98,6 +98,8 @@ SGRAlbumNotesPlace SGRAlbumNotesWhere(void) {
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *itemCounts;
 @property (nonatomic) NSUInteger snapshotDepth;
 @property (nonatomic) BOOL snapshotInvalidated;
+@property (nonatomic, copy) NSString *pendingResetReason;
+@property (nonatomic, copy) NSString *shownIdentity;
 @property (nonatomic) NSUInteger generation;
 @property (nonatomic, strong) SGRAlbumNoteView *view;
 @property (nonatomic, strong) NSMutableSet<NSString *> *diagnostics;
@@ -149,7 +151,11 @@ static NSNumber *yearInHeader(UIView *header) {
     UIView *metadata = SGRFindByIdentifier(header, @"Components.UI.MetadataRow", NULL);
     __block NSNumber *year = nil;
     __block BOOL conflictingYears = NO;
-    NSRegularExpression *years = [NSRegularExpression regularExpressionWithPattern:@"(?<![0-9])[0-9]{4}(?![0-9])" options:0 error:nil];
+    static NSRegularExpression *years;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        years = [NSRegularExpression regularExpressionWithPattern:@"(?<![0-9])[0-9]{4}(?![0-9])" options:0 error:nil];
+    });
     SGForEachView(metadata, ^(UIView *view) {
         if (![view isKindOfClass:UILabel.class]) return;
         NSString *text = ((UILabel *)view).text ?: @"";
@@ -196,28 +202,35 @@ static BOOL updateEdition(SGRAlbumNotesState *state) {
     else if (complete) edition[@"explicit"] = @NO;
     // This owner runs only when evidence changes, not on an ordinary layout.
     // Coverage can grow while the effective rating remains unknown or explicit.
+    if ([state.edition isEqual:edition]) return NO;
+    state.edition = edition;
     NSString *rating = edition[@"explicit"] ? ([edition[@"explicit"] boolValue] ? @"explicit" : @"clean") : @"unknown";
     SGLog(@"album notes: %@ by %@: rating=%@ seen=%lu/%@ explicitRows=%lu rebuilding=%d",
         state.album ?: @"(pending)", state.artist ?: @"(pending)", rating,
         (unsigned long)state.tracks.count, state.trackCount ?: @"unknown",
         (unsigned long)state.explicitTracks, !complete);
-    if ([state.edition isEqual:edition]) return NO;
-    state.edition = edition;
     return YES;
 }
 
 static void refreshNote(UIView *page, SGRAlbumNotesState *state) {
     NSUInteger generation = ++state.generation;
-    BOOL hadNote = state.view.notes != nil;
-    state.view.notes = nil;
-    [state.view removeFromSuperview];
-    if (hadNote) SGRAlbumNotesChanged(page);
     NSString *reason = !state.identity.length ? @"missing identity" : !state.trackCount ? @"missing Spotify trackCount" :
         !state.releaseYear ? @"missing Spotify releaseYear" : !state.edition[@"explicit"] ? @"unknown Spotify rating" : nil;
     if (reason) {
         noteDiagnostic(state, reason, [@"refuse: " stringByAppendingString:reason]);
+        if (state.view.notes && [state.shownIdentity isEqualToString:state.identity]) return;
+        BOOL hadNote = state.view.notes != nil;
+        state.view.notes = nil;
+        state.shownIdentity = nil;
+        [state.view removeFromSuperview];
+        if (hadNote) SGRAlbumNotesChanged(page);
         return;
     }
+    BOOL hadNote = state.view.notes != nil;
+    state.view.notes = nil;
+    state.shownIdentity = nil;
+    [state.view removeFromSuperview];
+    if (hadNote) SGRAlbumNotesChanged(page);
     noteDiagnostic(state, @"catalog-request", @"page evidence ready; requesting shared catalog record (independent of cached motion cover)");
     __weak UIView *weakPage = page;
     __weak SGRAlbumNotesState *weakState = state;
@@ -231,6 +244,7 @@ static void refreshNote(UIView *page, SGRAlbumNotesState *state) {
         noteDiagnostic(current, notes ? @"accepted" : @"catalog-refused",
             notes ? @"accept: note ready" : @"refuse: catalog supplied no eligible note (see catalog diagnostic)");
         current.view.notes = notes;
+        current.shownIdentity = notes ? current.identity : nil;
         placeUnderPlay(current.header, current);
         if (notes) SGRAlbumNotesChanged(weakPage);
     });
@@ -247,16 +261,25 @@ static NSMutableDictionary<NSNumber *, NSNumber *> *itemCounts(UICollectionView 
 // be read again from the new snapshot's consumption cell, not inherited from an
 // old edition. A newly observed explicit row is sufficient for rating, whereas
 // clean still needs every track of the new snapshot.
-static void resetSnapshot(UIView *page, SGRAlbumNotesState *state, NSString *reason) {
-    if (state.snapshotDepth && state.snapshotInvalidated) return;
-    state.snapshotInvalidated = state.snapshotDepth > 0;
-    SGLog(@"album notes: %@ by %@: reset track evidence: %@", state.album, state.artist, reason);
+static void resetSnapshotNow(UIView *page, SGRAlbumNotesState *state, NSString *reason) {
+    noteDiagnostic(state, [@"reset:" stringByAppendingString:reason],
+                   [@"reset track evidence: " stringByAppendingString:reason]);
     [state.tracks removeAllObjects];
     state.explicitTracks = 0;
     state.trackCount = nil;
     state.consumptionText = nil;
     updateEdition(state);
     refreshNote(page, state);
+}
+
+static void resetSnapshot(UIView *page, SGRAlbumNotesState *state, NSString *reason) {
+    if (state.snapshotDepth) {
+        if (!state.pendingResetReason) state.pendingResetReason = reason;
+        state.snapshotInvalidated = YES;
+        return;
+    }
+    state.snapshotInvalidated = NO;
+    resetSnapshotNow(page, state, reason);
 }
 
 void SGRAlbumNotesObserveSnapshot(UICollectionView *list) {
@@ -312,8 +335,16 @@ void SGRAlbumNotesDidChangeSnapshot(UICollectionView *list) {
     if (--state.snapshotDepth == 0) {
         // No-op/header/footer batches must not destroy track coverage. Targeted
         // mutation hooks cover same-count track changes; this catches count changes.
-        if (state.snapshotInvalidated) state.itemCounts = itemCounts(list, state.itemCounts);
-        else SGRAlbumNotesObserveSnapshot(list);
+        if (state.pendingResetReason) {
+            NSString *reason = state.pendingResetReason;
+            state.pendingResetReason = nil;
+            resetSnapshotNow(state.page, state, reason);
+            state.itemCounts = itemCounts(list, state.itemCounts);
+        } else if (state.snapshotInvalidated) {
+            state.itemCounts = itemCounts(list, state.itemCounts);
+        } else {
+            SGRAlbumNotesObserveSnapshot(list);
+        }
         state.snapshotInvalidated = NO;
         [list setNeedsLayout];
     }
@@ -341,6 +372,8 @@ void SGRAlbumNotesUpdate(UIView *header, UIView *page, NSString *artist, NSStrin
         state.itemCounts = nil;
         state.snapshotDepth = 0;
         state.snapshotInvalidated = NO;
+        state.pendingResetReason = nil;
+        state.shownIdentity = nil;
     }
     state.identity = identity;
     state.artist = artist;

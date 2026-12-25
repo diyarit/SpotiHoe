@@ -203,12 +203,13 @@ enum {
     kWorkHoldMute       = 1u << 8,
     kWorkDJMute         = 1u << 9,
     kWorkMetering       = 1u << 10,
+    kWorkAutoMix        = 1u << 11,
 };
 enum {
-    kWorkFeedGateMask = kWorkFeedPitch | kWorkStage | kWorkSourceSelector,
+    kWorkFeedGateMask = kWorkFeedPitch | kWorkStage | kWorkSourceSelector | kWorkAutoMix,
     kWorkFeedMask     = kWorkFeedGateMask | kWorkSourceObserve | kWorkClock,
     kWorkPostGateMask = kWorkPostPitch | kWorkEffects | kWorkReader,
-    kWorkPostMask     = kWorkPostGateMask | kWorkClock | kWorkHoldMute | kWorkDJMute | kWorkMetering,
+    kWorkPostMask     = kWorkPostGateMask | kWorkClock | kWorkHoldMute | kWorkDJMute | kWorkMetering | kWorkAutoMix,
 };
 static atomic_uint sg_workMask;
 static atomic_uint_fast64_t sg_controlGen = 1;
@@ -405,6 +406,13 @@ void SGPlayerSetStage(SGPlayerStage stage) {
         atomic_store_explicit(&sg_stage, NULL, memory_order_release);
     }
     os_unfair_lock_unlock(&sg_stageLock);
+}
+
+// Dual-Deck pre-pull and Echo-out's post-render hook only run while the music path is admitted.
+// Idle 1x playback sets none of the speed, Sing, or Lossless bits, so AutoMix turns this on for
+// as long as a deck is armed or an echo tail is live.
+void SGPlayerSetAutoMixAudioPath(BOOL on) {
+    setWorkBit(kWorkAutoMix, on);
 }
 
 #import "Shared/Player/SpeedPitchRender.inc"

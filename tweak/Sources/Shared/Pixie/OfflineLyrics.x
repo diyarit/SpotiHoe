@@ -22,12 +22,12 @@ static NSString *const kTrackPrefix = @"spotify:track:";
 static SGPixieMetadata sg_metadata;
 static BOOL patched(void) {
     static BOOL patched;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    // Pixie can be mapped after this image, including by Reload downloads engine.
+    if (!patched) {
         BOOL (*exported)(void) = dlsym(RTLD_DEFAULT, "SAPOfflineLyricsPatched");
         patched = exported && exported();
-        sg_metadata = dlsym(RTLD_DEFAULT, "SAPFetchOfflineLyricsMetadata");
-    });
+        if (patched) sg_metadata = dlsym(RTLD_DEFAULT, "SAPFetchOfflineLyricsMetadata");
+    }
     return patched;
 }
 // Main queue: the tracks still to ask for, in order, and whether one is being asked for now.

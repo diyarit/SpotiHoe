@@ -117,7 +117,9 @@ SGLyricsAsk SGGeniusAsk = ^(SGLyricsQuery *query, void (^done)(SGLyricsResult *r
             if ([parsed[@"empty"] boolValue]) query.requestContext.emptyNameSearch = SGGeniusAsk;
             NSNumber *song = parsed[@"song"];
             if (!song) {
-                SGLog(@"genius: no matching song");
+                if (![parsed[@"malformed"] boolValue] && ![parsed[@"empty"] boolValue] && !query.requestContext.failed)
+                    query.requestContext.definiteMiss = YES;
+                if (!query.requestContext.failed) SGLog(@"genius: no matching song");
                 done(nil);
                 return;
             }

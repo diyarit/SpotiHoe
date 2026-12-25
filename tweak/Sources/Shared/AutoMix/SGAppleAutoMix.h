@@ -110,6 +110,9 @@ void SGAppleAutoMixClearPlans(void);
 void SGAppleAutoMixInstallCoreHooks(void);
 BOOL SGAppleAutoMixCoreHooksInstalled(void);
 void SGAppleAutoMixCoreSetActive(BOOL active);
+// While a listener's skip is landing, AutomixAuto must not apply the saved transition to the next song.
+void SGAppleAutoMixCoreHoldSkip(BOOL hold);
+BOOL SGAppleAutoMixCoreSkipHeld(void);
 void SGAppleAutoMixCoreSetCurveEffectsEnabled(BOOL enabled);
 BOOL SGAppleAutoMixCoreCurveEffectsEnabled(void);
 BOOL SGAppleAutoMixCoreHasInjectedPair(NSString *fromURI, NSString *toURI);

@@ -203,6 +203,7 @@ static void layoutHeader(UIStackView *row) {
         }
     }
     SGRSearchCloseGap(sg_list);
+    SGRClearScrollAboveBars(sg_list);
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {

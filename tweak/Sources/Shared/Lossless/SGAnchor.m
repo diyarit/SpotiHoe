@@ -63,13 +63,18 @@ __attribute__((constructor)) static void start(void) {
         dispatch_source_set_event_handler(timer, ^{
             static double speed, pitch;
             static BOOL follows;
+            static NSUInteger ticks;
             double nextSpeed = SGPlayerSpeed(), nextPitch = SGPlayerPitch();
             BOOL nextFollows = SGPlayerPitchFollowsSpeed();
             BOOL changed = speed && (nextSpeed != speed || nextPitch != pitch || nextFollows != follows);
             speed = nextSpeed; pitch = nextPitch; follows = nextFollows;
             if (changed) SGPlayerInvalidateSource();
-            SGAnchorLog(changed ? @"speed_pitch" : @"sample", changed ? @"polled" : @"timer",
-                        SGPlayerSourceEpoch(), mach_absolute_time());
+            ticks++;
+            // Keep the 1 Hz poll for speed changes. Log a sample every second for the first
+            // 20 seconds, then every fifth second, so the ring buffer keeps crash lines.
+            if (changed || ticks <= 20 || ticks % 5 == 0)
+                SGAnchorLog(changed ? @"speed_pitch" : @"sample", changed ? @"polled" : @"timer",
+                            SGPlayerSourceEpoch(), mach_absolute_time());
         });
         dispatch_resume(timer);
     });

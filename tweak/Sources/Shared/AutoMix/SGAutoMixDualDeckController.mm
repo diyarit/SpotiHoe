@@ -38,6 +38,7 @@ enum class DualDeckPhase : int {
 struct DecodedTrackSource {
     ExtAudioFileRef file = nullptr;
     double sampleRate = 48000.0;
+    double fileRate = 48000.0;
     int64_t totalFrames = 0;
     int64_t cursorFrame = 0;
     std::vector<float> interleaveScratch;
@@ -76,6 +77,7 @@ struct DecodedTrackSource {
         ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileLengthFrames, &propSize, &fileFrames);
 
         sampleRate = targetSampleRate;
+        fileRate = fileFmt.mSampleRate;
         AudioStreamBasicDescription clientFmt{};
         clientFmt.mSampleRate = sampleRate;
         clientFmt.mFormatID = kAudioFormatLinearPCM;
@@ -119,7 +121,11 @@ struct DecodedTrackSource {
         if (remaining == 0 || srcStart >= totalFrames) return;
 
         if (cursorFrame != srcStart) {
-            if (ExtAudioFileSeek(file, srcStart) != noErr) return;
+            // ExtAudioFileSeek takes file-format frames. startFrame is in the client bus rate.
+            const SInt64 fileFrame = fileRate > 0.0 && sampleRate > 0.0
+                ? static_cast<SInt64>(std::llround(static_cast<double>(srcStart) * fileRate / sampleRate))
+                : srcStart;
+            if (ExtAudioFileSeek(file, fileFrame) != noErr) return;
             cursorFrame = srcStart;
         }
 
@@ -382,6 +388,10 @@ static bool sg_dualDeckPrePull(UInt32 frames, AudioBufferList *data, OSStatus *s
     RenderUseScope renderUse;
 
     if (phaseInt == static_cast<int>(DualDeckPhase::Armed)) {
+        if (g_ctx.producerStop.load(std::memory_order_acquire)) {
+            g_ctx.phase.store(static_cast<int>(DualDeckPhase::Idle), std::memory_order_release);
+            return false;
+        }
         const int64_t rem = g_ctx.framesUntilMix.fetch_sub(static_cast<int64_t>(frames), std::memory_order_acq_rel) - static_cast<int64_t>(frames);
         if (rem > 0) {
             return false; // 100% bit-exact passthrough until outStartSec
@@ -781,7 +791,7 @@ uint64_t SGAutoMixDualDeckArm(NSString *fromURI,
                     targetSec = (static_cast<double>(inCueFrame) + static_cast<double>(g_ctx.blendTotalSamples) * ratio) / sr;
                 SGAutoMixLogLine([NSString stringWithFormat:@"automix dual-deck: handover skip %@ -> %@ at %.3f s", fURI, tURI, targetSec]);
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    SGAutoMixPlayerBridgeSkipAndSeek(tURI, targetSec, nil);
+                    SGAutoMixPlayerBridgeSkipAndSeek(fURI, tURI, targetSec, nil);
                 });
             }
 
@@ -836,12 +846,19 @@ void SGAutoMixDualDeckDisarm(void) {
 void SGAutoMixDualDeckAbortNow(void) {
     g_ctx.abortState.bumpEpoch();
     g_ctx.producerStop.store(true, std::memory_order_release);
+    g_ctx.localTrackA.store(false, std::memory_order_release);
+    g_ctx.localTrackB.store(false, std::memory_order_release);
+    g_ctx.phase.store(static_cast<int>(DualDeckPhase::Idle), std::memory_order_release);
     clearWindowMetadata();
 }
 
 BOOL SGAutoMixDualDeckIsActive(void) {
     const int p = g_ctx.phase.load(std::memory_order_acquire);
     return p != static_cast<int>(DualDeckPhase::Idle) && p != static_cast<int>(DualDeckPhase::Armed);
+}
+
+BOOL SGAutoMixDualDeckIsEngaged(void) {
+    return g_ctx.phase.load(std::memory_order_acquire) != static_cast<int>(DualDeckPhase::Idle);
 }
 
 BOOL SGAutoMixDualDeckCurrentWindow(NSString **outFromURI,

@@ -89,7 +89,7 @@ SGLyricsResult *SGLyricsPlusResult(id root) {
 
 static void ask(SGLyricsQuery *query, NSDictionary *parameters, SGLyricsRequestContext *primary, void (^done)(SGLyricsResult *)) {
     if (query.requestContext.cancelled) return;
-    NSString *base = primary ? @"https://lyricsplus.binimum.org" : @"https://lyricsplus.prjktla.my.id";
+    NSString *base = primary ? @"https://lyricsplus.prjktla.my.id" : @"https://lyricsplus.binimum.org";
     NSURL *url = SGLyricsURL([base stringByAppendingString:@"/v2/lyrics/get"], parameters);
     SGLyricsRequestContext *mirror = [SGLyricsRequestContext childOf:query.requestContext];
     [query.requestContext onCancel:^{ [mirror cancelRequests]; }];
@@ -135,7 +135,8 @@ static void ask(SGLyricsQuery *query, NSDictionary *parameters, SGLyricsRequestC
                 query.requestContext.rateLimitUntil = MAX(primary.rateLimitUntil, mirror.rateLimitUntil);
             }
         }
-        SGLog(@"lyricsplus: %lu lines", (unsigned long)result.karaokeLines.count);
+        if (result) SGLog(@"lyricsplus: %lu lines", (unsigned long)result.karaokeLines.count);
+        else SGLog(@"lyricsplus: no result");
         done(result);
         });
     });

@@ -1334,7 +1334,7 @@ static void readHeat(void) {
     if (hot == sg_hot) return;
     sg_hot = hot;
     SGLog(@"sing: the iPhone is %@ (thermal state %s)%@", hot ? @"hot" : @"cool again", SGSingThermalName(),
-          hot && SGHidden(SGKeySingIgnoreHeat) ? @", and heat warnings are ignored" : @", the engine held");
+          hot && SGHidden(SGKeySingIgnoreHeat) ? @", and heat warnings are ignored" : @"");
     apply();
     announce();
 }

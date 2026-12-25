@@ -1220,7 +1220,15 @@ void SGRBackdropInkFollow(CFTimeInterval duration) {
 static void inkTick(void) {
     if (!sourceShows(sg_inkSource)) { SGRBackdropInkSetSource(nil, NO); return; }
     sg_inkTicks++;
-    if (NSProcessInfo.processInfo.lowPowerModeEnabled && sg_inkTicks % 4) return;
+    NSProcessInfo *process = NSProcessInfo.processInfo;
+    if (process.thermalState >= NSProcessInfoThermalStateSerious) return;
+    if (process.lowPowerModeEnabled && sg_inkTicks % 4) return;
+    // A 60 Hz screen is the older-phone case. Steady ink still reads, half as often; a cover crossfade
+    // keeps the closer follow timer.
+    UIScreen *screen = sg_inkSource.window.screen ?: UIScreen.mainScreen;
+    if (screen.maximumFramesPerSecond <= 60 && (sg_inkTicks % 2)) return;
+    if ([sg_inkSource respondsToSelector:@selector(covered)] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(sg_inkSource, @selector(covered))) return;
     if (sg_inkFollowTimer) return;
     readField(sg_inkSource, NO);
 }

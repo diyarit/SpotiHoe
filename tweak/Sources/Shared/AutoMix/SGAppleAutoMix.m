@@ -18,14 +18,59 @@ static NSString *sg_string(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
+// Every weak-imported Swift symbol SGAppleAutoMixPlan calls. A missing one is bound to address 0 by
+// dyld, so checking only TransitionPlannerVMn let iOS 26.1 enter the planner and jump to 0 on the
+// FailureReason metadata accessor. Fail closed unless every symbol is actually exported.
+static const char *const kSonicKitRequiredSymbols[] = {
+    "$s015_SonicKit_MusicB9_Packages10TransitionVMa",
+    "$s015_SonicKit_MusicB9_Packages10TransitionVMn",
+    "$s015_SonicKit_MusicB9_Packages10TransitionVSEAAMc",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV10transition4from2to8criterias6ResultOyAA0E0VAC13FailureReasonOGAC4SongV_ApC8CriteriaVtKF",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13ConfigurationV7defaultAEvgZ",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13FailureReasonOMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13FailureReasonOMn",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV13configurationA2C13ConfigurationV_tKcfC",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV2IDVyAGSScfC",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV2id8duration8analysis7contextA2E2IDV_SdSgAE8AnalysisOSgAE7ContextVSgtKcfC",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV7ContextVMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV7ContextVMn",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOMn",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongV8AnalysisOSeAAMc",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV4SongVMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV8CriteriaV7defaultAEvgZ",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerV8CriteriaVMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerVMa",
+    "$s015_SonicKit_MusicB9_Packages17TransitionPlannerVMn",
+};
+
+static NSString *sg_first_missing_sonickit_symbol(void *handle) {
+    for (size_t i = 0; i < sizeof(kSonicKitRequiredSymbols) / sizeof(kSonicKitRequiredSymbols[0]); i++) {
+        if (!dlsym(handle, kSonicKitRequiredSymbols[i])) return @(kSonicKitRequiredSymbols[i]);
+    }
+    return nil;
+}
+
 BOOL SGAppleAutoMixPlannerAvailable(void) {
     static BOOL available;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        void *handle = dlopen("/System/Library/PrivateFrameworks/_SonicKit_MusicKit.framework/_SonicKit_MusicKit", RTLD_LAZY | RTLD_GLOBAL);
-        if (!handle) handle = dlopen("/System/Library/PrivateFrameworks/_SonicKit_MusicKit_Packages.framework/_SonicKit_MusicKit_Packages", RTLD_LAZY | RTLD_GLOBAL);
-        if (handle && dlsym(handle, "$s015_SonicKit_MusicB9_Packages17TransitionPlannerVMn")) available = YES;
-        SGLog(@"automix apple: planner %@", available ? @"available" : @"unavailable");
+        // The weak imports are bound to _SonicKit_MusicKit itself. RTLD_FIRST keeps dlsym from finding a
+        // symbol in a dependency while the weak stub is still null; the planner ABI is only verified on 27.
+        if (@available(iOS 27.0, *)) {
+            void *handle = dlopen("/System/Library/PrivateFrameworks/_SonicKit_MusicKit.framework/_SonicKit_MusicKit",
+                                  RTLD_LAZY | RTLD_GLOBAL | RTLD_FIRST);
+            if (!handle) {
+                SGLog(@"automix apple: planner unavailable (framework not loaded)");
+                return;
+            }
+            NSString *missing = sg_first_missing_sonickit_symbol(handle);
+            available = missing == nil;
+            SGLog(@"automix apple: planner %@%@", available ? @"available" : @"unavailable",
+                  missing ? [NSString stringWithFormat:@" (missing %@)", missing] : @"");
+        } else {
+            SGLog(@"automix apple: planner unavailable (needs iOS 27)");
+        }
     });
     return available;
 }
@@ -182,11 +227,12 @@ static void sg_analysis_cache_setup(void) {
 }
 
 static void sg_persist_analysis_cache(void) {
-    [sg_analysisLock lock];
-    NSDictionary *snapshot = [sg_analysisCache copy];
-    [sg_analysisLock unlock];
     NSURL *file = sg_analysis_cache_file();
     dispatch_async(sg_disk_queue(), ^{
+        // Snapshot on the disk queue after the queued initial load has merged the existing entries.
+        [sg_analysisLock lock];
+        NSDictionary *snapshot = [sg_analysisCache copy];
+        [sg_analysisLock unlock];
         [NSFileManager.defaultManager createDirectoryAtURL:file.URLByDeletingLastPathComponent
                                withIntermediateDirectories:YES attributes:nil error:nil];
         [snapshot writeToURL:file atomically:YES];
@@ -323,15 +369,19 @@ static void sg_run_plan_pair(NSDictionary *fromInfo, NSDictionary *toInfo, BOOL 
         });
         return;
     }
-    if (!SGAppleAutoMixPlannerAvailable()) {
-        if (completion) completion(nil, @"planner unavailable");
-        return;
-    }
     NSString *fromURI = sg_string(fromInfo[@"uri"]) ?: @"";
     NSString *toURI = sg_string(toInfo[@"uri"]) ?: @"";
     NSString *pairKey = sg_pair_key(fromURI, toURI);
     if (!pairKey.length) {
         if (completion) completion(nil, @"missing track URI");
+        return;
+    }
+    if ([fromURI isEqualToString:toURI]) {
+        if (completion) completion(nil, @"same track");
+        return;
+    }
+    if (!SGAppleAutoMixPlannerAvailable()) {
+        if (completion) completion(nil, @"planner unavailable");
         return;
     }
     SGAppleAutoMixPlanData *existing = SGAppleAutoMixCachedPlan(fromURI, toURI);

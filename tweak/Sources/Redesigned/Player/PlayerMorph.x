@@ -402,8 +402,8 @@ static CGFloat screenRadius(void) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [_dim removeFromSuperview];
-    if (_placed && CATransform3DEqualToTransform(overlay.layer.sublayerTransform, _placedContents))
-        overlay.layer.sublayerTransform = _previousContents;
+    if (_placed) overlay.layer.sublayerTransform = _previousContents;
+    _placed = NO;
     if (overlay.layer.mask == _mask) overlay.layer.mask = _previousMask;
     if (!_route.closing && !overlay.layer.backgroundColor) overlay.layer.backgroundColor = (__bridge CGColorRef)_overlayColor;
     _overlayColor = nil;
@@ -426,6 +426,11 @@ static CGFloat screenRadius(void) {
     if (!_route.drag) [SGRExtraCovers() claim:self active:NO];
 }
 
+- (void)dealloc {
+    if (_coverHidden) SGRPlayerSetCoverHidden(NO);
+    if (_placed && _overlay) _overlay.layer.sublayerTransform = _previousContents;
+    if (_overlay && _mask && _overlay.layer.mask == _mask) _overlay.layer.mask = _previousMask;
+}
 @end
 
 #pragma mark - Compact overlay transition
@@ -453,8 +458,38 @@ static const CGFloat kAtRestPt = 1.5;          // the player is back at the bar 
 @property (nonatomic) BOOL departed;                 // the player has been seen away from the bar
 @property (nonatomic,weak) UIViewPropertyAnimator *animator;
 @property (nonatomic) BOOL closing;
+@property (nonatomic) CFTimeInterval started;
 - (void)finish;
 @end
+
+static void preferScreenRate(CADisplayLink *link, UIView *view) {
+    CGFloat hz = view.window.screen.maximumFramesPerSecond;
+    if (hz < 60) hz = 60;
+    link.preferredFrameRateRange = CAFrameRateRangeMake(MIN(80, hz), hz, hz);
+}
+
+static UIViewController *controllerOf(UIView *view) {
+    UIResponder *responder = view;
+    while (responder && ![responder isKindOfClass:UIViewController.class]) responder = responder.nextResponder;
+    return (UIViewController *)responder;
+}
+
+// The close animator can stay active after the player has already left the screen. Releasing the
+// morph then is still only visual cleanup; the dismissal watchdog finishes the transition itself.
+// Waiting while UIKit still owns the transition keeps that cleanup from landing mid-close.
+static void releaseMorphWhenSettled(SGRMorphFollower *follower, NSUInteger waits) {
+    if (!follower.link) return;
+    UIViewController *owner = controllerOf(follower.overlay);
+    BOOL inFlight = owner.transitionCoordinator != nil || owner.isBeingDismissed || owner.isBeingPresented;
+    if (inFlight && waits < 6) {
+        __weak SGRMorphFollower *weak = follower;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            releaseMorphWhenSettled(weak, waits + 1);
+        });
+        return;
+    }
+    [follower finish];
+}
 
 // The container's clock runs at `speed` from now on, continuing from where its animations are.
 static void runAtSpeed(CALayer *layer, float speed) {
@@ -500,7 +535,9 @@ static void runAtSpeed(CALayer *layer, float speed) {
     if (!self.link) return;
     [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationWillResignActiveNotification object:nil];
     static NSUInteger logged;
-    if (logged++ < 3) SGLog(@"player morph: released %@", self.closing ? @"close" : @"follower");
+    CFTimeInterval took = self.started > 0 ? CACurrentMediaTime() - self.started : 0;
+    if (logged++ < 3 || took > 1.0)
+        SGLog(@"player morph: released %@ after %.2fs", self.closing ? @"close" : @"follower", took);
     [self.link invalidate];
     self.link = nil;
     // Back to 1 from where its animations are, so a close Spotify has not finished does not jump back.
@@ -553,7 +590,9 @@ static UIView *captureStage(SGRMorphRoute *route) {
     if (!route.leavingPage && SGRNowPlayingArtwork(NULL,NULL) && !CGRectIsNull(SGRNowPlayingArtworkFrameIn(overlay,NULL))) {
         // Drawing with updates commits the hidden sleeve before the flyer exists.
         // Keep the displayed player above, but outside, the captured hierarchy.
-        UIImage *current = capture(YES);
+        // The player is already on screen. afterScreenUpdates:NO keeps that frame without a forced layout;
+        // YES is only the fallback when the current draw misses.
+        UIImage *current = capture(NO) ?: capture(YES);
         if (!current) return nil;
         presented = [[UIImageView alloc] initWithImage:current];
         presented.frame = overlay.frame;
@@ -588,6 +627,7 @@ static void followTransition(id transition, id<UIViewControllerContextTransition
     follower.context = context;
     follower.lastY = CGFLOAT_MAX;
     follower.closing = route.closing;
+    follower.started = CACurrentMediaTime();
     if (!to.isBeingPresented && !route.closing) {
         runAtSpeed(container.layer, kCloseSpeed);
         follower.sped = YES;
@@ -601,10 +641,16 @@ static void followTransition(id transition, id<UIViewControllerContextTransition
     }
     [NSNotificationCenter.defaultCenter addObserver:follower selector:@selector(finish)
                                                name:UIApplicationWillResignActiveNotification object:nil];
-    follower.link.preferredFrameRateRange = CAFrameRateRangeMake(80, 120, 120);
+    preferScreenRate(follower.link, overlay);
     [follower.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     route.visual = follower;
     [follower tick:follower.link];
+    // Fallback when display link/completion stalls: release the player's mask and transform.
+    // Hold off while the presentation is still running, then release even if it never ends.
+    __weak SGRMorphFollower *weakFollower = follower;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        releaseMorphWhenSettled(weakFollower, 0);
+    });
     static NSUInteger logged;
     if (logged++ < 3) SGLog(@"player morph: follows CompactOverlayTransition (%@)", to.isBeingPresented ? @"open" : @"close");
 }

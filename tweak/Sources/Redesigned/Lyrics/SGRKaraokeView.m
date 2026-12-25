@@ -267,6 +267,8 @@ typedef struct {
     _correctedRuns = [NSMapTable weakToStrongObjectsMapTable];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(awakeSettingChanged) name:SGRKeyLyricsKeepAwake object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(frameRateChanged) name:SGRKeyLyricsFullRate object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(frameRateChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(frameRateChanged) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
     _fade = [CAGradientLayer layer];
     _fade.colors = @[(id)UIColor.clearColor.CGColor, (id)UIColor.whiteColor.CGColor,
                      (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor, (id)UIColor.clearColor.CGColor];
@@ -2452,7 +2454,7 @@ static char kTranslationCoverContext;
 - (NSInteger)distanceOf:(NSInteger)index {
     if (_plain) return 0;   // nothing is sung, so every line reads as clearly as the rest
     if (_openBreak >= 0) return index >= _openBreak ? index - _openBreak + 1 : _openBreak - index;
-    if (!_sungCount) return labs(index - _focus);
+    if (!_sungCount) return labs(index - (_focus < 0 ? 0 : _focus));
     NSInteger nearest = NSIntegerMax;
     for (NSUInteger i = 0; i < _sungCount; i++) nearest = MIN(nearest, labs(index - _sung[i]));
     return nearest;
@@ -2669,7 +2671,7 @@ static char kTranslationCoverContext;
 // toward its own text, and it dims and blurs with its distance from what is sung.
 - (void)placeLine:(SGRKaraokeLineView *)view at:(NSInteger)index animated:(BOOL)animated {
     CGFloat height = self.bounds.size.height;
-    NSInteger distance = [self distanceOf:index], below = index - _focus;
+    NSInteger distance = [self distanceOf:index], below = index - ((!_sungCount && _focus < 0) ? 0 : _focus);
     CGFloat left = view.right ? _builtWidth - _margin - view.bounds.size.width : _margin;
     CGFloat room = _backingRooms[index].doubleValue;
     BOOL revealed = [[self activeBackings] containsIndex:index];

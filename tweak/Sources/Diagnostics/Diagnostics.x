@@ -16,6 +16,7 @@
 #define SG_TREE_PORT 8085
 #endif
 static const uint16_t kTreePort = SG_TREE_PORT;
+static dispatch_queue_t driverQueue(void);
 
 static NSString *hexColor(CGColorRef color) {
     CGFloat r = 0, g = 0, b = 0, a = 0;
@@ -192,11 +193,8 @@ static void serve(int client, BOOL tailnet) {
             return;
         }
         // One command at a time, so two clients' touches never interleave; the tree is served alongside.
-        static dispatch_queue_t commands;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{ commands = dispatch_queue_create("spotihoe.driver", DISPATCH_QUEUE_SERIAL); });
         __block NSData *answer = nil;
-        dispatch_sync(commands, ^{ answer = SGDriverRun(command, params); });
+        dispatch_sync(driverQueue(), ^{ answer = SGDriverRun(command, params); });
         respond(client, @"200 OK", @"application/json", answer);
         close(client);
         return;
@@ -284,6 +282,57 @@ static void watchTailnet(void) {
     dispatch_resume(timer);
 }
 
+// USB usbmux is not always available to the Mac. CoreDevice can still copy files in the app
+// container, so a FLEX build also accepts one JSON command in Documents and writes the answer
+// beside it. Release builds compile this file out with the rest of the driver.
+static dispatch_queue_t driverQueue(void) {
+    static dispatch_queue_t commands;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ commands = dispatch_queue_create("spotihoe.driver", DISPATCH_QUEUE_SERIAL); });
+    return commands;
+}
+
+static NSString *driverDocument(NSString *name) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    return [docs stringByAppendingPathComponent:name];
+}
+
+static void pollDriverFile(void) {
+    NSString *cmdPath = driverDocument(@"spotihoe-cmd.json");
+    NSData *data = [NSData dataWithContentsOfFile:cmdPath];
+    if (!data.length) return;
+    [[NSFileManager defaultManager] removeItemAtPath:cmdPath error:nil];
+    id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    NSString *command = [json isKindOfClass:NSDictionary.class] && [json[@"cmd"] isKindOfClass:NSString.class] ? json[@"cmd"] : @"";
+    NSMutableDictionary<NSString *, NSString *> *params = [NSMutableDictionary dictionary];
+    NSDictionary *raw = [json isKindOfClass:NSDictionary.class] && [json[@"params"] isKindOfClass:NSDictionary.class] ? json[@"params"] : nil;
+    [raw enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
+        if (![key isKindOfClass:NSString.class] || !value || value == [NSNull null]) return;
+        params[key] = [value isKindOfClass:NSString.class] ? value : [value description];
+    }];
+    __block NSData *answer = nil;
+    if (!command.length || !SGDriverHandles(command)) {
+        answer = [NSJSONSerialization dataWithJSONObject:@{@"cmd": command ?: @"", @"ok": @NO, @"error": @"unknown command"} options:0 error:nil];
+    } else {
+        dispatch_sync(driverQueue(), ^{ answer = SGDriverRun(command, params); });
+    }
+    NSString *resultPath = driverDocument(@"spotihoe-result.json");
+    NSString *tmpPath = [resultPath stringByAppendingString:@".tmp"];
+    [answer writeToFile:tmpPath atomically:YES];
+    [[NSFileManager defaultManager] removeItemAtPath:resultPath error:nil];
+    [[NSFileManager defaultManager] moveItemAtPath:tmpPath toPath:resultPath error:nil];
+}
+
+static void startDriverFileBridge(void) {
+    static dispatch_source_t timer;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                              (uint64_t)(0.35 * NSEC_PER_SEC), (uint64_t)(0.05 * NSEC_PER_SEC));
+    dispatch_source_set_event_handler(timer, ^{ pollDriverFile(); });
+    dispatch_resume(timer);
+    SGLog(@"debug build: Documents/spotihoe-cmd.json runs one driver command");
+}
+
 static void startTreeServer(void) {
     SGDriverToken();   // migrate before accepting requests, including loopback pref reads
     static dispatch_source_t source;
@@ -317,6 +366,7 @@ static void startTreeServer(void) {
             SGDumpScreen(@"on background");
         }];
         startTreeServer();
+        startDriverFileBridge();
         SGLog(@"debug build: backgrounding the app dumps the visible screen's view tree");
     }
 }

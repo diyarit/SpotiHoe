@@ -596,6 +596,7 @@ static void layoutRoot(UIView *page) {
     }
     if (SGBelowiOS26()) raiseList(page, header);
     else reconcileChildPass(SGRLibraryListIn(page), page, header);
+    SGRClearScrollAboveBars(SGRLibraryListIn(page));
 
     // The first pass that laid the header out, not the first pass at all: a page appearing lays out before
     // its controls have a size, and a line off that pass would say the header was left as Spotify's.
@@ -615,6 +616,7 @@ static void layoutFolder(UIView *page) {
     [header layoutIfNeeded];
     SGRLibraryClearScrim(header);
     if (SGBelowiOS26()) raiseList(page, header);
+    SGRClearScrollAboveBars(SGRLibraryListIn(page));
 
     NSArray<UIView *> *placed = placeFolder(header);
     if (!placed.count) return;

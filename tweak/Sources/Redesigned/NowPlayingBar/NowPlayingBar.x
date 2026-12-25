@@ -1640,7 +1640,7 @@ static void styleNowPlayingBar(UIViewController *container) {
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGLog(@"now playing card %@ at %@ (bar %@, container %@)", card.class, NSStringFromCGRect(frame),
+        SGLog(@"now playing card %@ at %@ (bar %@, container %@)", card ? NSStringFromClass(card.class) : @"no card", NSStringFromCGRect(frame),
               NSStringFromCGRect(bar.frame), NSStringFromCGRect(container.view.bounds));
     });
     static dispatch_once_t jamOnce;
