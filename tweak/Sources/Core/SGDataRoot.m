@@ -27,7 +27,7 @@ static NSURL *resolve(NSSearchPathDirectory directory) {
     if (!base) return nil;
     // Preserve the migration source path for existing installs.
     NSURL *old = [base URLByAppendingPathComponent:@"Vitrine" isDirectory:YES];
-    NSURL *new = [base URLByAppendingPathComponent:@"SpotiHoe" isDirectory:YES];
+    NSURL *new = [base URLByAppendingPathComponent:@"Taurus" isDirectory:YES];
     // The receipt must survive deleting the active root, including purging Caches.
     NSURL *support = [fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *retired = [support URLByAppendingPathComponent:[NSString stringWithFormat:@".spotihoe-migration/retired-%lu", (unsigned long)directory] isDirectory:YES];

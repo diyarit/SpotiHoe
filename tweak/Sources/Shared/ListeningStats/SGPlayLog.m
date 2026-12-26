@@ -76,7 +76,7 @@ static NSArray<SGPlay *> *localHistory(NSDictionary *root) {
 
 NSData *SGHistoryJSON(NSArray<SGPlay *> *plays, NSError **error) {
     if (plays.count > SGHistoryPlayLimit) {
-        if (error) *error = [NSError errorWithDomain:@"SpotiHoeHistory" code:1 userInfo:@{NSLocalizedDescriptionKey:
+        if (error) *error = [NSError errorWithDomain:@"TaurusHistory" code:1 userInfo:@{NSLocalizedDescriptionKey:
             SGL(@"settings.stats.error.export_play_limit", @"History exceeds the one-million-play export limit. Your history on this phone is unchanged.")}];
         return nil;
     }
@@ -86,7 +86,7 @@ NSData *SGHistoryJSON(NSArray<SGPlay *> *plays, NSError **error) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"format": @"spotihoe.listening-history", @"version": @1, @"plays": rows}
                                                  options:0 error:error];
     if (data.length > SGHistoryFileLimit) {
-        if (error) *error = [NSError errorWithDomain:@"SpotiHoeHistory" code:2 userInfo:@{NSLocalizedDescriptionKey:
+        if (error) *error = [NSError errorWithDomain:@"TaurusHistory" code:2 userInfo:@{NSLocalizedDescriptionKey:
             SGL(@"settings.stats.error.export_size_limit", @"History exceeds the 64 MiB JSON export limit. Your history on this phone is unchanged.")}];
         return nil;
     }

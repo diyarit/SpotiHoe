@@ -103,7 +103,7 @@ static void SGStatsFMGet(NSString *path, void (^done)(NSDictionary *json, NSStri
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
     request.HTTPMethod = @"GET";
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    [request setValue:@"SpotiHoe" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"Taurus" forHTTPHeaderField:@"User-Agent"];
     NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithRequest:request
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class]

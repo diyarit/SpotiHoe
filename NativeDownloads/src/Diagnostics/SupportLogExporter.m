@@ -64,8 +64,8 @@ void SAPExportSupportLog(NSDictionary *native,void (^completion)(NSURL *,NSError
                 if(spotihoeReport) {
                     NSURL *url=spotihoeReport();
                     if([url isKindOfClass:NSURL.class])[files addObject:SAPSupportLogReadFile(url,redact)];
-                    else [files addObject:@{@"name":@"spotihoe-diagnostics.txt",@"read_status":@"unavailable",@"error":@"SpotiHoe did not produce a diagnostics file"}];
-                }else [files addObject:@{@"name":@"spotihoe-diagnostics.txt",@"read_status":@"unavailable",@"error":@"SpotiHoe diagnostics exporter is not loaded"}];
+                    else [files addObject:@{@"name":@"spotihoe-diagnostics.txt",@"read_status":@"unavailable",@"error":@"Taurus did not produce a diagnostics file"}];
+                }else [files addObject:@{@"name":@"spotihoe-diagnostics.txt",@"read_status":@"unavailable",@"error":@"Taurus diagnostics exporter is not loaded"}];
                 NSURL *eeveeLog=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"eeveespotify_debug.log"]];
                 [files addObject:SAPSupportLogReadFile(eeveeLog,redact)];
                 NSError *error=nil;

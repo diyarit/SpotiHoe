@@ -116,7 +116,7 @@ BOOL SGLocalMusicCanPlaySongs(NSArray<SGLocalMusicSong *> *songs) {
     for (SGLocalMusicSong *song in songs) if (!song.playbackURI.length) return NO;
     return YES;
 }
-static NSError *unavailable(void) { return [NSError errorWithDomain:@"SpotiHoe.LocalMusic" code:1 userInfo:nil]; }
+static NSError *unavailable(void) { return [NSError errorWithDomain:@"Taurus.LocalMusic" code:1 userInfo:nil]; }
 @interface SGLocalMusicCommand : NSObject
 @property (nonatomic, strong) id<SGLocalMusicTask> task;
 @property (nonatomic, strong) SPTPlayerQueueWrapperImpl *wrapper;

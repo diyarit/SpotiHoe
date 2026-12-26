@@ -85,7 +85,7 @@ static dispatch_queue_t cacheIOQueue(void) {
 
 static NSURL *diskCacheURL(void) {
     NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    NSURL *dir = [caches URLByAppendingPathComponent:@"SpotiHoe/AutoMix" isDirectory:YES];
+    NSURL *dir = [caches URLByAppendingPathComponent:@"Taurus/AutoMix" isDirectory:YES];
     return [dir URLByAppendingPathComponent:@"features-cache.json"];
 }
 

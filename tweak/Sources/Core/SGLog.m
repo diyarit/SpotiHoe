@@ -19,7 +19,7 @@ static dispatch_queue_t logQueue(void) {
 static NSURL *logFile(void) {
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                           inDomains:NSUserDomainMask].firstObject;
-    return [[support URLByAppendingPathComponent:@"SpotiHoe" isDirectory:YES]
+    return [[support URLByAppendingPathComponent:@"Taurus" isDirectory:YES]
             URLByAppendingPathComponent:@"diagnostics.log"];
 }
 

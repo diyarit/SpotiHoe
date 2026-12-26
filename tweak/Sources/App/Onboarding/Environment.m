@@ -33,7 +33,7 @@ static BOOL otherVersion(void) {
 
 static SGProblem eevee(void) {
     return @[SGL(@"settings.environment.eevee.title", @"EeveeSpotify is injected too"),
-             SGL(@"settings.environment.eevee.message", @"SpotiHoe already blocks ads and brings lyrics, and EeveeSpotify hooks the same parts of Spotify. With both, Spotify can freeze as it starts or show the wrong lyrics. Sign Spotify again without EeveeSpotify.")];
+             SGL(@"settings.environment.eevee.message", @"Taurus already blocks ads and brings lyrics, and EeveeSpotify hooks the same parts of Spotify. With both, Spotify can freeze as it starts or show the wrong lyrics. Sign Spotify again without EeveeSpotify.")];
 }
 
 // "a", "a and b", "a, b and c", with `word` for the last join.
@@ -73,8 +73,8 @@ static BOOL withoutAppChanges(void) {
 }
 
 static SGProblem appChanges(void) {
-    return @[SGL(@"settings.environment.app_changes.title", @"Installed without SpotiHoe's app changes"),
-             [NSString stringWithFormat:SGL(@"settings.environment.app_changes.message", @"Some of what SpotiHoe does needs changes to the app that only its IPA build makes. Without them, %@. Build the IPA with SpotiHoe instead of injecting its .deb."),
+    return @[SGL(@"settings.environment.app_changes.title", @"Installed without Taurus's app changes"),
+             [NSString stringWithFormat:SGL(@"settings.environment.app_changes.message", @"Some of what Taurus does needs changes to the app that only its IPA build makes. Without them, %@. Build the IPA with Taurus instead of injecting its .deb."),
                  joined(missingAppChanges(), @"and")]];
 }
 
@@ -131,7 +131,7 @@ static NSUInteger sg_cleanupGeneration;
 static NSHashTable<SGModRow *> *sg_waitingCleanupRows; // weak; a settings visit may already have ended
 
 static NSString *cleanupSubtitle(NSString *size) {
-    return [NSString stringWithFormat:SGL(@"settings.environment.leftovers.subtitle", @"%@ SpotiHoe never uses. Tap to delete"), size];
+    return [NSString stringWithFormat:SGL(@"settings.environment.leftovers.subtitle", @"%@ Taurus never uses. Tap to delete"), size];
 }
 
 static void publishCleanupSize(NSString *size) {
@@ -142,7 +142,7 @@ static void publishCleanupSize(NSString *size) {
 
 static void showCleanup(NSArray<NSURL *> *leftovers, NSString *size) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:SGL(@"settings.environment.leftovers.alert.title", @"A previous tweak left %@ on this iPhone"), size]
-                                                                  message:SGL(@"settings.environment.leftovers.alert.message", @"Its Karaoke voice model and its saved lock screen videos are still in Spotify's storage, and SpotiHoe uses neither. Your listening history and audio effects stay.")
+                                                                  message:SGL(@"settings.environment.leftovers.alert.message", @"Its Karaoke voice model and its saved lock screen videos are still in Spotify's storage, and Taurus uses neither. Your listening history and audio effects stay.")
                                                            preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.delete", @"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         sg_leftoverSize = nil;

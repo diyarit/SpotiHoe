@@ -34,7 +34,7 @@ static const CGFloat kWrappedFadeDistance = 48;
     if (!(self = [super initWithFrame:frame])) return nil;
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitButton;
-    self.accessibilityLabel = SGL(@"settings.wrapped.banner.a11y", @"Spotify Wrapped. Your year in music. Tap to open it. Wrapped always stays in SpotiHoe settings.");
+    self.accessibilityLabel = SGL(@"settings.wrapped.banner.a11y", @"Spotify Wrapped. Your year in music. Tap to open it. Wrapped always stays in Taurus settings.");
     self.clipsToBounds = YES;
     self.layer.cornerRadius = kWrappedBannerRadius;
     self.layer.cornerCurve = kCACornerCurveContinuous;
@@ -74,7 +74,7 @@ static const CGFloat kWrappedFadeDistance = 48;
     [self addSubview:_title];
 
     _subtitle = [UILabel new];
-    _subtitle.text = SGL(@"settings.wrapped.banner.subtitle", @"Your year in music. You can always find Wrapped in SpotiHoe settings.");
+    _subtitle.text = SGL(@"settings.wrapped.banner.subtitle", @"Your year in music. You can always find Wrapped in Taurus settings.");
     _subtitle.textColor = [UIColor colorWithWhite:1 alpha:0.82];
     _subtitle.font = SGCategoryCappedFont(UIFontTextStyleFootnote, UIFontWeightMedium, UIContentSizeCategoryLarge);
     _subtitle.numberOfLines = 2;

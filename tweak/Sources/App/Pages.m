@@ -47,7 +47,7 @@
 #import "Shared/AdBlock/AdBlock.h"
 
 NSString *SGRedesignedUIInfoText(void) {
-    return SGL(@"settings.redesign.info", @"Redesigned uses SpotiHoe's Apple Music-inspired interface. Native keeps Spotify's interface. Appearance settings are separate for each look; shared features work in both. Switching requires a restart.");
+    return SGL(@"settings.redesign.info", @"Redesigned uses Taurus's Apple Music-inspired interface. Native keeps Spotify's interface. Appearance settings are separate for each look; shared features work in both. Switching requires a restart.");
 }
 
 // Below iOS 26 the redesign also needs SGKeyRedesignUntested (Core/SGUIMode.h): whoever calls this has
@@ -288,7 +288,7 @@ UIViewController *SGPlaybackSettingsPage(void) {
            @"1x keep Spotify's sound. Applies after you restart Spotify.")),
         SGSection(SGL(@"settings.playback.data", @"Data & prefetch"), @[SGLoadAheadRow(),
             SGOptionRow(SGL(@"settings.player.motion_low_data.title", @"Download in Low Data Mode"),
-                SGL(@"settings.player.motion_low_data.subtitle", @"Up to about 7 MB a song. Applies to animated artwork throughout SpotiHoe."), SGKeyMotionLowData),
+                SGL(@"settings.player.motion_low_data.subtitle", @"Up to about 7 MB a song. Applies to animated artwork throughout Taurus."), SGKeyMotionLowData),
             SGSearchIdentified(SGMotionSourcesRow(), SGKeyMotionSources)]),
     ] footer:nil];
 }

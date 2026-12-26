@@ -244,7 +244,7 @@ static BOOL writeZIP(NSArray *records, NSURL *url, SGTranslationFiles *store, NS
     }
     NSError *cleanup = nil;
     if (![NSFileManager.defaultManager removeItemAtURL:ok ? snapshot : directory error:&cleanup]) { failure = cleanup; ok = NO; }
-    if (!ok && error) *error = [NSError errorWithDomain:@"SpotiHoe.TranslationStorage" code:1 userInfo:@{
+    if (!ok && error) *error = [NSError errorWithDomain:@"Taurus.TranslationStorage" code:1 userInfo:@{
         NSLocalizedDescriptionKey:selection ? (failure.localizedDescription ?: @"Could not write export.") :
             [NSString stringWithFormat:@"Full export could not read all records in %@: %@", store.root.path, failure.localizedDescription ?: @"Export failed."],
         NSUnderlyingErrorKey:failure ?: SGTranslationStorageError(@"Could not write export.")}];

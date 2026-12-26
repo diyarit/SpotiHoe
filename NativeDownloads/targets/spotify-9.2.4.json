@@ -12,7 +12,7 @@
     "repository": "My-Name-Is-Jeff/vitrine",
     "commit": "f4cb8584a9a444ed77d039f86f85752889225f45",
     "license": "GPL-3.0",
-    "scope": "Native, trace, export, offline-success layout (including entry and outlined-helper guards), cache-map and cache-storage sites come from upstream vendor/vitrine-pixie/NativeDownloads/tools/discover_target.py run on the clean IPA. Caves are allocated for SpotiHoe trampolines in header or __TEXT tail padding within branch range. Share guards (wrapper second callee + 0x60), cache_key_body, render_callback, SpotifyShared UUID and the field shift were read locally from the same IPA.",
+    "scope": "Native, trace, export, offline-success layout (including entry and outlined-helper guards), cache-map and cache-storage sites come from upstream vendor/vitrine-pixie/NativeDownloads/tools/discover_target.py run on the clean IPA. Caves are allocated for Taurus trampolines in header or __TEXT tail padding within branch range. Share guards (wrapper second callee + 0x60), cache_key_body, render_callback, SpotifyShared UUID and the field shift were read locally from the same IPA.",
     "runtime_layout": {
       "basis": "Upstream discovery validates the reservation counters by data flow; the quota block is the 9.2.2 block moved by the same delta as the setter loads.",
       "upstream_fields": {
