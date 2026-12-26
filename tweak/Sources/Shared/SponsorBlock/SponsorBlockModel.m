@@ -55,7 +55,7 @@ NSURLRequest *SGSponsorBlockRequest(NSString *episodeID, NSSet<NSString *> *cate
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.URL
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:kRequestTimeoutSeconds];
     request.HTTPShouldHandleCookies = NO;
-    [request setValue:@"SpotiHoe-SponsorBlock/1" forHTTPHeaderField:@"X-CLIENT-NAME"];
+    [request setValue:@"Taurus-SponsorBlock/1" forHTTPHeaderField:@"X-CLIENT-NAME"];
     return request;
 }
 

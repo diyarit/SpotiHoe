@@ -657,7 +657,7 @@ static void alsongWaterfall(SGLyricsRequestContext *context, NSString *title, NS
     });
 }
 
-static NSString *const kAlsongEmptyLyric = @"SpotiHoe.Alsong.EmptyLyric";
+static NSString *const kAlsongEmptyLyric = @"Taurus.Alsong.EmptyLyric";
 
 void SGAlsongSheetIn(SGLyricsRequestContext *context, NSString *identifier, void (^done)(SGLyricsResult *)) {
     if (context.cancelled) return;

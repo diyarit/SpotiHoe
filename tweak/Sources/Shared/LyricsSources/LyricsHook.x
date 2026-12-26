@@ -20,7 +20,7 @@ static NSString *const kTrackPrefix = @"spotify:track:";
 // On a request sent to the donor, the track it really asks for.
 static NSString *const kDonorForKey = @"spotihoe.lyricsDonorFor";
 static NSString *const kPinGenerationKey = @"spotihoe.lyricsPinGeneration";
-static NSString *const kUnnamedProvider = @"SpotiHoe";
+static NSString *const kUnnamedProvider = @"Taurus";
 
 typedef void (^SGDisposition)(NSURLSessionResponseDisposition disposition);
 typedef void (^SGForwardResponse)(NSURLResponse *response, SGDisposition handler);

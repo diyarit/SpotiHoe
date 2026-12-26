@@ -49,7 +49,7 @@ static BOOL regular(NSURL *url, struct stat *st) {
 }
 static void unlinkRegular(NSURL *url) {
     struct stat st;
-    if (regular(url, &st) && unlink(url.fileSystemRepresentation)) NSLog(@"[SpotiHoe] cover cleanup: %@", posix());
+    if (regular(url, &st) && unlink(url.fileSystemRepresentation)) NSLog(@"[Taurus] cover cleanup: %@", posix());
 }
 static BOOL hex(id text, NSUInteger length) {
     if (![text isKindOfClass:NSString.class] || [text length] != length) return NO;
@@ -191,7 +191,7 @@ __attribute__((constructor)) static void recoverCovers(void) {
             for (NSString *uri in failed) requestUpgrade(uri);
         });
     }];
-    dispatch_async(dispatch_get_main_queue(), ^{ NSError *error; if (!load(&error)) NSLog(@"[SpotiHoe] cover recovery: %@", error); });
+    dispatch_async(dispatch_get_main_queue(), ^{ NSError *error; if (!load(&error)) NSLog(@"[Taurus] cover recovery: %@", error); });
 }
 
 static void retire(NSString *revision) {
@@ -387,7 +387,7 @@ static void update(NSString *uri, NSDictionary *row, NSString *kind) {
     NSMutableDictionary *next = choices.mutableCopy;
     next[uri] = row;
     NSError *error;
-    if (!commit(next, @[uri], kind, NO, &error)) NSLog(@"[SpotiHoe] cover %@ update: %@", kind, error);
+    if (!commit(next, @[uri], kind, NO, &error)) NSLog(@"[Taurus] cover %@ update: %@", kind, error);
 }
 static void addKeys(NSString *uri, NSArray *keys) {
     NSDictionary *row = choices[uri];
@@ -454,7 +454,7 @@ static void upgrade(NSString *uri, dispatch_block_t done) {
             NSError *error = nil;
             BOOL ok = SGCoverWriteStill(nil, file, part(rev, stillSuffix), &error);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!ok) NSLog(@"[SpotiHoe] cover migration: %@", error);
+                if (!ok) NSLog(@"[Taurus] cover migration: %@", error);
                 else if ([generation isEqual:generations[uri]]) {
                     NSDictionary *current = choices[uri];
                     if (current[@"revision"]) {

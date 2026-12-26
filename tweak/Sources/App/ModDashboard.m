@@ -101,7 +101,7 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     _tile = [[UIImageView alloc] initWithImage:dashTile(@"sparkles", SGGreen(), 44)];
     _tile.contentMode = UIViewContentModeScaleAspectFit;
     _tile.isAccessibilityElement = NO;
-    _name = dashLabel(SGL(@"dashboard.brand.name", @"SpotiHoe"), UIColor.whiteColor, 1);
+    _name = dashLabel(SGL(@"dashboard.brand.name", @"Taurus"), UIColor.whiteColor, 1);
     _name.lineBreakMode = NSLineBreakByTruncatingTail;
     _name.accessibilityTraits = UIAccessibilityTraitHeader;
     _sub = dashLabel([NSString stringWithFormat:SGL(@"dashboard.brand.subtitle", @"Mod settings · %@"), @(SG_VERSION)],

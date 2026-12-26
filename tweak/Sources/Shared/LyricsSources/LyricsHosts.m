@@ -1,6 +1,6 @@
 #import "LyricsHosts.h"
 static NSString *const kBiniFileHost = @"lrc.red";
-static NSString *const kLyricsRequestOrigin = @"SpotiHoe.Lyrics.RequestOrigin";
+static NSString *const kLyricsRequestOrigin = @"Taurus.Lyrics.RequestOrigin";
 // ALSong (Alsong.m) serves its SOAP catalog over plain HTTP only. This one host, on port 80, is the
 // only plain HTTP a lyrics request may use; the app's ATS exception names the same host alone.
 static NSString *const kAlsongHost = @"lyrics.alsong.co.kr";

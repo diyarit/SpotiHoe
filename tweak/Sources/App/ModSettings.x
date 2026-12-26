@@ -424,7 +424,7 @@ static UIViewController *modSettingsPage(void) {
             else SGShowPage(owner ?: SGTopController(), target);
         });
     [sections insertObject:SGSection(nil, dashboard) atIndex:warnings.count ? 1 : 0];
-    SGModPage *page = [[SGModPage alloc] initWithTitle:@"SpotiHoe" intro:nil sections:sections footer:nil];
+    SGModPage *page = [[SGModPage alloc] initWithTitle:@"Taurus" intro:nil sections:sections footer:nil];
     weakOwner = page;
     page.tiles = YES;
     page.searchable = YES;

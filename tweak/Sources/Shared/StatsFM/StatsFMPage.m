@@ -58,7 +58,7 @@ static void redrawPage(void) {
 
 static void connectAccount(void) {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"stats.fm account"
-        message:@"Enter the username from your stats.fm profile. SpotiHoe only reads public profiles: make yours public in stats.fm's privacy settings first."
+        message:@"Enter the username from your stats.fm profile. Taurus only reads public profiles: make yours public in stats.fm's privacy settings first."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = SGStatsFMUsername();
@@ -191,14 +191,14 @@ static UIViewController *SGStatsFMStatsPage(SGStatsFMRange range, SGStatsFMStats
     history.symbol = @"clock.arrow.circlepath";
 
     SGModPage *page = [[SGModPage alloc] initWithTitle:[NSString stringWithFormat:@"stats.fm · %@", rangeName(range)]
-        intro:@"These are stats.fm's own counts for your account, not SpotiHoe's local play log."
+        intro:@"These are stats.fm's own counts for your account, not Taurus's local play log."
         sections:@[
             SGSection(nil, totals),
             SGSection(@"Top tracks", tracks),
             SGSection(@"Top artists", artists),
             SGSection(nil, @[history]),
         ]
-        footer:@"Stats.fm only counts plays it has imported or synced, so its totals can be lower than SpotiHoe's Listening stats. Top lists show the first 10; history shows the newest 50 plays."];
+        footer:@"Stats.fm only counts plays it has imported or synced, so its totals can be lower than Taurus's Listening stats. Top lists show the first 10; history shows the newest 50 plays."];
     return page;
 }
 
@@ -275,5 +275,5 @@ UIViewController *SGStatsFMSettingsPage(void) {
             SGSection(@"Listening", listening),
             SGSection(@"Now Playing", @[playCount]),
         ]
-        footer:@"stats.fm must have a public profile. Its counts can lag behind Spotify and can be lower than SpotiHoe's local Listening stats; the local log is kept separately."];
+        footer:@"stats.fm must have a public profile. Its counts can lag behind Spotify and can be lower than Taurus's local Listening stats; the local log is kept separately."];
 }

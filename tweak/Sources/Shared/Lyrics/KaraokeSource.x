@@ -339,7 +339,7 @@ static SPTPlayerState *playerState(void);
 static NSString *idOf(SPTPlayerTrack *track);
 static void keep(NSString *track, NSArray<SGKaraokeLine *> *lines, BOOL fromStore);
 // An installed automatic local sheet is neither translated online nor written over the offline copy.
-static NSString *const fileAuthority = @"SpotiHoe.fileLyrics";
+static NSString *const fileAuthority = @"Taurus.fileLyrics";
 static BOOL hasChoice(NSString *track) {
     return SGLyricsPinnedID(track) != nil || SGLyricsChosenSource(track) != nil;
 }

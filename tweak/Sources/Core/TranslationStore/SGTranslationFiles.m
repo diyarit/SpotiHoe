@@ -55,7 +55,7 @@ NSUInteger const SGTranslationTransferEntries = 10000;
 static unsigned long long const kReserveBytes = 64ULL * 1024 * 1024;
 
 NSError *SGTranslationStorageError(NSString *message) {
-    return [NSError errorWithDomain:@"SpotiHoe.TranslationStorage" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
+    return [NSError errorWithDomain:@"Taurus.TranslationStorage" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
 }
 static BOOL fail(NSError **error, NSString *message) {
     if (error) *error = SGTranslationStorageError(message);
