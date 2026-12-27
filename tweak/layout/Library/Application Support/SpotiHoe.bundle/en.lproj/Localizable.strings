@@ -1,4 +1,4 @@
-/* Taurus's English, written by scripts/check-strings.py --sync from SGL(...) and SAPL(...) source calls. Historical license and Pixie lookup keys remain stable. */
+/* SpotiHoe's English, written by scripts/check-strings.py --sync from SGL(...) and SAPL(...) source calls. Historical license and Pixie lookup keys remain stable. */
 
 "bulk.all_saved" = "All songs already have a saved translation in this language.";
 
