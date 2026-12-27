@@ -33,7 +33,7 @@ static void ensureInit(void);
 
 static BOOL lockScreenLyricsStarOwnsLikeCommand(void) {
     if (@available(iOS 26.0, *)) {
-        return SGHidden(SGKeyLockScreenStar) && SGLockScreenArtwork() != SGLockArtworkOff;
+        return SGLockScreenStarOn();
     }
     return NO;
 }

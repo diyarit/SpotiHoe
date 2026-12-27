@@ -6,11 +6,9 @@
 // screen off cost nothing. It rides on Spotify's now playing info as an extra (NowPlayingExtras.h), like
 // the moving artwork it takes the place of.
 //
-// Moving artwork with lyrics draws the lines over the track's moving artwork instead, which
-// LockScreenMotion.x finds and hands over (SGLyricsArtworkSetMotion): each line's clip is the stretch of it
-// the song is at while the line shows, taken round its length, with the line sung last dimmed above. Until the
-// clip comes, and for a track that has none, the lines are drawn as Lyrics draws them; the clip coming
-// changes every ID, so the line showing is offered again over it.
+// When available, the track's moving artwork is handed over by LockScreenMotion.x (SGLyricsArtworkSetMotion):
+// each line's clip is the stretch of it the song is at while the line shows, taken round its length, with the
+// line sung last dimmed above. Until the clip comes, and when a track has none, lyrics use the selected background.
 #import <MediaPlayer/MediaPlayer.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <stdatomic.h>
@@ -460,7 +458,7 @@ static MPMediaItemAnimatedArtwork *artworkFor(NSString *artworkID, SGLockLine *l
                 enqueueClip(^{ deliver(writeClip(artworkID, line, size)); }, NO);
             }
         }];
-    if (SGFlag(SGKeyLockScreenKeepWidgetCover, NO)) {
+    if (SGFlag(SGKeyLockScreenKeepWidgetCover, YES)) {
         sg_stillArtwork = nil;
         return artwork;
     }
@@ -663,7 +661,7 @@ void SGLyricsArtworkSetMotion(NSString *uri, NSURL *file) {
     NSDictionary *metadata = file ? SGPlayerState().track.metadata : nil;
     sg_motionAlbum = [metadata isKindOfClass:NSDictionary.class] ? metadata[@"album_uri"] : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) tick();
+        if (SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) tick();
     });
 }
 
@@ -720,7 +718,7 @@ static SGLockLine *lineAt(NSArray<SGKaraokeLine *> *lines, NSInteger index, BOOL
 // next one shows, dimmed (as the artist row does in LockScreenLyrics.x).
 static NSTimeInterval update(void) {
     if (@available(iOS 26.0, *)) {
-        if (sg_settingsPending || !SGLockArtworkShowsLyrics(SGLockScreenArtwork())) return -1;
+        if (sg_settingsPending || !SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) return -1;
         SPTPlayerState *state = SGPlayerState();
         NSString *trackID = SGKaraokePlayingTrack();
         if (!trackID || !state) {
@@ -751,7 +749,7 @@ static NSTimeInterval update(void) {
         }
         if (!lines) SGKaraokeRequestLyrics(trackID);
         // Plain text has no line being sung, nor has a song whose lines are not in yet: the lock screen keeps the cover,
-        // or under Moving artwork with lyrics shows the moving artwork plain (LockScreenMotion.x, which has it).
+        // or under Lyrics shows moving artwork plain when available (LockScreenMotion.x, which has it).
         if (!lines.count || SGKaraokePublishedTiming(lines) == SGKaraokeTimingNone) {
             static NSString *told;
             if (lines && ![told isEqualToString:trackID]) {
@@ -762,7 +760,7 @@ static NSTimeInterval update(void) {
             clearDeferredOrShown(sg_shownURI && ![uri isEqualToString:sg_shownURI], NO, state.track.trackTitle);
             recordArtArmed(state, trackID, lines, NO, -1, SGKaraokeDelayMs(), CFAbsoluteTimeGetCurrent());
             SGLockMotionShowPlain(YES);
-            if (sg_widgetCoverChanged && SGLockScreenArtwork() == SGLockArtworkMotionLyrics) {
+            if (sg_widgetCoverChanged && SGLockScreenEffectiveArtwork() == SGLockArtworkLyrics) {
                 sg_widgetCoverChanged = NO;
                 SGNowPlayingResend(nil, nil);
             }
@@ -792,7 +790,7 @@ static NSTimeInterval update(void) {
                 SGRAutoTranslateWithoutView(trackID, lines, ^BOOL {
                     return [trackID isEqualToString:SGKaraokePlayingTrack()] && SGFlag(SGKeyLockScreenTranslation, NO)
                         && lines == SGKaraokeLinesForTrack(trackID) && [language isEqual:SGLyricsGeminiLanguage()]
-                        && SGLockArtworkShowsLyrics(SGLockScreenArtwork());
+                        && SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork());
                 }, ^{ sg_readingTag = nil; tick(); });
             }
         }
@@ -804,10 +802,10 @@ static NSTimeInterval update(void) {
         SGLyricsClipLayout layout = (SGLyricsClipLayout)SGInt(SGKeyLockScreenLyricsLayout, SGLyricsClipLeft);
         BOOL dimmed = layout == SGLyricsClipOverArtwork && SGFlag(SGKeyLockScreenDimArtwork, NO);
         SGLyricsBackgroundStyle background = SGLyricsBackgroundRead(@"spotihoe.lockscreen.background");
-        CGSize size = SGLyricsClipSize(UIScreen.mainScreen.nativeBounds.size.width);
-        // A scene covers the whole picture, so it is drawn over the cover even under Moving artwork with lyrics; so is
+        CGSize size = SGLyricsClipSize(SGMotionPixels());
+        // A scene covers the whole picture, so it is drawn over the cover even under Lyrics; so is
         // Over the artwork, unless it is dimmed whole.
-        NSURL *motion = SGLockScreenArtwork() == SGLockArtworkMotionLyrics && !SGLyricsClipIsScene(layout)
+        NSURL *motion = SGLockScreenEffectiveArtwork() == SGLockArtworkLyrics && !SGLyricsClipIsScene(layout)
             && (layout != SGLyricsClipOverArtwork || dimmed) && [sg_motionURI isEqualToString:SGURIString(state.track.URI)] ? sg_motion : nil;
         if (motion && motionFailed(motion)) motion = nil;
         // A line over moving artwork decodes and encodes up to 240 frames, a breathing one 60, a still one a single
@@ -843,7 +841,7 @@ static NSTimeInterval update(void) {
                 // choice are still current; a second failure keeps the dark fallback, never old art.
                 SGShownTrackArtworkBounded(shown, ^BOOL {
                     return currentCoverRequest(generation, trackID, shown) && [url isEqual:sg_coverURL]
-                        && SGLockArtworkShowsLyrics(SGLockScreenArtwork());
+                        && SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork());
                 }, ^(UIImage *cover) {
                     if (!cover || !currentCoverRequest(generation, trackID, shown)) return;
                     dispatch_async(sg_previewQueue, ^{
@@ -945,7 +943,7 @@ static void tick(void) {
 // A paused player's line does not move, and the lock screen keeps the clip it was left on. Picked or not is read
 // each time, so a change on the Lock screen page applies at once.
 - (void)playerStateDidChange:(SPTPlayerState *)state {
-    BOOL on = SGLockArtworkShowsLyrics(SGLockScreenArtwork());
+    BOOL on = SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork());
     sg_running = on && !state.isPaused;
     if (on) tick();
     else {
@@ -955,7 +953,7 @@ static void tick(void) {
 }
 // Even a small position-only seek can cross a deadline. Paused reports can carry late artwork.
 - (void)playerStateDidReport:(SPTPlayerState *)state {
-    if (!SGLockArtworkShowsLyrics(SGLockScreenArtwork()) || sg_settingsPending) return;
+    if (!SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork()) || sg_settingsPending) return;
     BOOL paused = state.isPaused;
     NSString *trackID = SGKaraokePlayingTrack();
     NSString *uri = SGURIString(state.track.URI);
@@ -1005,7 +1003,7 @@ static void startLyricsArtwork(BOOL replay) {
             if (sg_showingMotion && [note.userInfo[SGAlbumCoverChangeKindKey] isEqual:SGAlbumCoverChangeStill]) return;
             if (SGAlbumCoverMotionChanged(note) && (!note.object || [sg_motionAlbum isEqual:note.object])) SGLyricsArtworkSetMotion(nil, nil);
             else if (!note.object || [note.object isEqual:SGShownTrackNow().albumURI])
-                dispatch_async(dispatch_get_main_queue(), ^{ if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) tick(); });
+                dispatch_async(dispatch_get_main_queue(), ^{ if (SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) tick(); });
         }];
         sg_previews.totalCostLimit = 16 * 1024 * 1024;
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:nil
@@ -1019,12 +1017,16 @@ static void startLyricsArtwork(BOOL replay) {
         static SGLyricsArtwork *observer;
         observer = [SGLyricsArtwork new];
         SGAddPlayerStateObserver(observer);
+        [NSNotificationCenter.defaultCenter addObserverForName:SGNotificationLockScreenEffectiveArtworkChanged object:nil queue:nil
+                                                    usingBlock:^(NSNotification *note) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [observer playerStateDidChange:SGPlayerState()]; });
+        }];
         [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerSpeedDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
             [observer playerStateDidReport:SGPlayerState()];
         }];
         [NSNotificationCenter.defaultCenter addObserverForName:SGNowPlayingInfoDidChangeNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) {
-            if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) tick();
+            if (SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) tick();
         }];
         // Main owns the applied settings snapshot, like the artwork it describes.
         static _Atomic(SGLockArtwork) choice; // main is the sole writer
@@ -1033,7 +1035,7 @@ static void startLyricsArtwork(BOOL replay) {
         static SGLyricsClipTextSize textSize;
         choice = SGLockScreenArtwork();
         __block NSString *background = choice == SGLockArtworkOff ? nil : SGLyricsBackgroundIdentity(SGLyricsBackgroundRead(@"spotihoe.lockscreen.background"));
-        __block BOOL keepWidgetCover = SGFlag(SGKeyLockScreenKeepWidgetCover, NO);
+        __block BOOL keepWidgetCover = SGFlag(SGKeyLockScreenKeepWidgetCover, YES);
         __block BOOL translation = SGFlag(SGKeyLockScreenTranslation, NO);
         __block NSString *reading = SGLyricsShownLineTag();
         // A translation saved while the player is paused has no tick to pick it up (Shared/LyricsTranslation).
@@ -1043,14 +1045,14 @@ static void startLyricsArtwork(BOOL replay) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 BOOL saved = [note.name isEqual:SGLyricsTranslationSavedNotification];
                 NSString *track = saved ? note.object : SGKaraokePlayingTrack();
-                if (![track isEqualToString:SGKaraokePlayingTrack()] || !SGLockArtworkShowsLyrics(SGLockScreenArtwork())
+                if (![track isEqualToString:SGKaraokePlayingTrack()] || !SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())
                     || (saved && ![note.userInfo[@"language"] isEqual:SGLyricsGeminiLanguage()])
                     || !SGFlag(SGKeyLockScreenTranslation, NO)) return;
                 NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(track);
                 NSString *language = SGLyricsGeminiLanguage();
                 SGLyricsLoadTranslation(track, language, lines, ^BOOL {
                     return [track isEqual:SGKaraokePlayingTrack()] && [language isEqual:SGLyricsGeminiLanguage()]
-                        && lines == SGKaraokeLinesForTrack(track) && SGLockArtworkShowsLyrics(SGLockScreenArtwork())
+                        && lines == SGKaraokeLinesForTrack(track) && SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())
                         && SGFlag(SGKeyLockScreenTranslation, NO);
                 }, ^{ sg_readingTag = nil; tick(); });
             });
@@ -1079,7 +1081,7 @@ static void startLyricsArtwork(BOOL replay) {
                 NSString *nowReading = SGLyricsShownLineTag();
                 BOOL changed = ![next isEqual:background] || nowStyle != style || nowLayout != layout || nowDim != dim || nowSize != textSize;
                 BOOL reread = ![nowReading isEqualToString:reading];
-                BOOL nowKeep = SGFlag(SGKeyLockScreenKeepWidgetCover, NO);
+                BOOL nowKeep = SGFlag(SGKeyLockScreenKeepWidgetCover, YES);
                 if (nowKeep != keepWidgetCover) {
                     keepWidgetCover = nowKeep;
                     // Same clip/preview ID, new offer with the requested ordinary artwork.
@@ -1095,7 +1097,8 @@ static void startLyricsArtwork(BOOL replay) {
                 reading = nowReading;
                 choice = picked;
                 if (reread) invalidateRenders();
-                if (!enabling && changed && SGLockArtworkShowsLyrics(picked)) {
+                if (!enabling && changed && (SGLockArtworkShowsLyrics(picked)
+                    || SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork()))) {
                     clearDeferredOrShown(NO, NO, SGPlayerState().track.trackTitle);
                     sg_settingsPending = YES;
                     NSUInteger revision = ++sg_settingsRevision;
@@ -1119,7 +1122,7 @@ static void startLyricsArtwork(BOOL replay) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (note.object && ![note.object isEqual:SGKaraokePlayingTrack()]) return;
                 sg_readingTag = nil;
-                if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) tick();
+                if (SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) tick();
             });
         }];
         // Lines kept for the track, or better timed ones in their place, are posted on main.
@@ -1129,7 +1132,7 @@ static void startLyricsArtwork(BOOL replay) {
                                                     usingBlock:^(NSNotification *note) {
             if (note.object && ![note.object isEqual:SGKaraokePlayingTrack()]) return;
             if (![note.name isEqual:SGLyricsOffsetsDidChangeNotification]) sg_readingTag = nil;
-            if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) tick();
+            if (SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) tick();
         }];
         }
         // A hot phone, or Low Power Mode, puts the lines still over the cover, and the chosen look comes back after,
@@ -1139,7 +1142,7 @@ static void startLyricsArtwork(BOOL replay) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (!SGLockArtworkShowsLyrics(SGLockScreenArtwork())) return;
+                if (!SGLockArtworkShowsLyrics(SGLockScreenEffectiveArtwork())) return;
                 NSProcessInfo *info = NSProcessInfo.processInfo;
                 if (info.thermalState >= NSProcessInfoThermalStateFair || info.lowPowerModeEnabled) {
                     @synchronized (sg_lock) {
@@ -1158,7 +1161,14 @@ static void startLyricsArtwork(BOOL replay) {
     if (@available(iOS 26.0, *)) {
         // Keep these inside NowPlayingExtras' hooks even if lyrics are first selected mid-song.
         %init;
-        SGLockArtworkStartWhen(^BOOL { return SGLockArtworkShowsLyrics(SGLockScreenArtwork()); },
+        SGLockArtworkStartWhen(^BOOL {
+            if (SGLockArtworkShowsLyrics(SGLockScreenArtwork())) return YES;
+            if (SGLockScreenArtwork() != SGLockArtworkMotion) return NO;
+            NSArray<NSString *> *order = SGLockScreenStarViewOrder();
+            NSUInteger canvas = [order indexOfObject:@"canvas"];
+            NSUInteger lyrics = [order indexOfObject:@"lyrics"];
+            return canvas != NSNotFound && lyrics != NSNotFound && lyrics > canvas;
+        },
                                ^(BOOL replay) { startLyricsArtwork(replay); });
     }
 }

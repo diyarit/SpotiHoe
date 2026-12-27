@@ -662,6 +662,8 @@
 "settings.artistblock.pick.featured.format" = "%@ (featured)";
 "settings.artistblock.title" = "Blocked Artists";
 
+"settings.artwork.low_data.subtitle" = "Allow moving artwork downloads while Low Data Mode is on";
+"settings.artwork.low_data.title" = "Download in Low Data Mode";
 "settings.artwork.source.applemusic.detail" = "The album's animated cover";
 "settings.artwork.source.canvas.detail" = "The track's own looping video";
 "settings.artwork.source.canvas.name" = "Spotify Canvas";
@@ -1037,7 +1039,7 @@
 "settings.background.mode.gradient" = "Album-color gradient";
 "settings.background.mode.monochrome" = "Monochrome album cover";
 "settings.background.mode.solid" = "Solid color";
-"settings.background.mode.subtitle" = "Used when moving artwork is unavailable.";
+"settings.background.mode.subtitle" = "Used for lyrics when moving artwork is unavailable or the selected layout uses the album background.";
 "settings.background.mode.title" = "Background";
 
 "settings.common.new" = "New";
@@ -1841,20 +1843,28 @@
 "settings.localmusic.songs" = "Songs";
 "settings.localmusic.unknown" = "Unknown";
 
-"settings.lockscreen.artwork.choice.every_song" = "Every song";
+"settings.lockscreen.artwork.canvas.section" = "Canvas";
+"settings.lockscreen.artwork.choice.canvas" = "Canvas";
+"settings.lockscreen.artwork.choice.default" = "Default";
+"settings.lockscreen.artwork.choice.every_song" = "Colourful";
+"settings.lockscreen.artwork.choice.fill" = "Fill";
 "settings.lockscreen.artwork.choice.lyrics" = "Lyrics";
-"settings.lockscreen.artwork.choice.moving" = "Moving artwork";
-"settings.lockscreen.artwork.choice.moving_with_lyrics" = "Moving artwork with lyrics";
-"settings.lockscreen.artwork.note.every_song" = "Uses moving artwork when available; otherwise uses your selected background.";
-"settings.lockscreen.artwork.note.lyrics" = "Lyrics, a line at a time.";
-"settings.lockscreen.artwork.note.moving" = "The Canvas or Apple Music's animated cover.";
-"settings.lockscreen.artwork.note.off" = "Leaves Spotify's artwork unchanged.";
+"settings.lockscreen.artwork.colorful.section" = "Colourful Style (Lockscreen)";
+"settings.lockscreen.artwork.colorful_size.subtitle" = "Size of the cover in the Colourful lock-screen style.";
+"settings.lockscreen.artwork.colorful_size.title" = "Fallback cover size";
+"settings.lockscreen.artwork.hierarchy.note" = "Drag to set the order. The first enabled style is selected when star switching is off. If Canvas is unavailable, the next enabled style is used for that track. Move styles to Off to disable them; keep at least one enabled.";
+"settings.lockscreen.artwork.lyrics.section" = "Lyrics Style (Lockscreen)";
 "settings.lockscreen.artwork.row.title" = "Full-screen artwork";
-"settings.lockscreen.artwork.subtitle" = "Puts the lyrics over the Canvas or animated cover.";
+"settings.lockscreen.artwork.section" = "Styles";
+"settings.lockscreen.artwork.style.canvas" = "The track's Canvas or Apple Music's animated cover";
+"settings.lockscreen.artwork.style.every_song" = "The cover over its own animated, blurred colour field; source animations are not used";
+"settings.lockscreen.artwork.style.fill" = "The cover fades into progressively blurred artwork";
+"settings.lockscreen.artwork.style.lyrics" = "Lyrics over moving artwork when available, otherwise the selected background";
+"settings.lockscreen.artwork.style.off" = "Leave Spotify's full-screen artwork unchanged";
 "settings.lockscreen.artwork.title" = "Full-screen artwork";
-"settings.lockscreen.dim_artwork.subtitle" = "Blurs and darkens the whole artwork, moving artwork included, and floats the lyrics over it instead of shading only around them.";
+"settings.lockscreen.dim_artwork.subtitle" = "Blurs and darkens the whole artwork and floats the lyrics over it.";
 "settings.lockscreen.dim_artwork.title" = "Dim the whole artwork";
-"settings.lockscreen.keep_widget_cover.subtitle" = "Shows the album cover in the widget and Control Center. The cover may flash briefly in full screen when lines change.";
+"settings.lockscreen.keep_widget_cover.subtitle" = "Turn this off to reduce flicker between lyric changes. The original cover will no longer appear in the widget and Control Center.";
 "settings.lockscreen.keep_widget_cover.title" = "Keep original widget cover";
 "settings.lockscreen.lyrics_layout.choice.centered" = "Centered";
 "settings.lockscreen.lyrics_layout.choice.left" = "Left";
@@ -1871,12 +1881,12 @@
 "settings.lockscreen.lyrics_size.title" = "Text size";
 "settings.lockscreen.lyrics_style.choice.animated" = "Animated";
 "settings.lockscreen.lyrics_style.choice.still" = "Still";
-"settings.lockscreen.lyrics_style.subtitle" = "Still draws each line once; Animated gently moves the selected background. Applies when moving artwork is unavailable.";
+"settings.lockscreen.lyrics_style.subtitle" = "Still draws each line once; Animated gently moves the selected background.";
 "settings.lockscreen.lyrics_style.title" = "Lyrics style";
 "settings.lockscreen.needs_ios26.alert.message" = "This iPhone has iOS %@. The lock screen takes moving artwork from apps from iOS 26 on, so the Canvas and Apple Music's animated covers can show there once the iPhone is updated.";
 "settings.lockscreen.needs_ios26.alert.title" = "Needs iOS 26";
 "settings.lockscreen.needs_ios26.status" = "Needs iOS 26";
-"settings.lockscreen.star_switch.subtitle" = "The lock screen widget's star swaps the moving artwork for the lyrics and back. It takes the place of Spotify's like and dislike buttons";
+"settings.lockscreen.star_switch.subtitle" = "Cycle through the enabled full-screen artwork styles in order";
 "settings.lockscreen.star_switch.title" = "Switch with the star";
 "settings.lockscreen.translations.subtitle" = "Under the line, when the lyrics have one or automatic translation makes one";
 "settings.lockscreen.translations.title" = "Translations";
