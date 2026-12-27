@@ -99,8 +99,8 @@ UIViewController *SGRPlaylistSettingsPage(void) {
             SGSwitchRow(coverName, SGL(@"settings.playlist.full_screen_cover.subtitle", @"Tap the picture at the top of a playlist to zoom in or share it"),
                         SGRKeyPlaylistCoverViewer),
             ({
-                SGModRow *motion = SGSwitchRow(SGL(@"settings.playlist.animated_cover.title", @"Animated playlist cover"),
-                    SGL(@"settings.playlist.animated_cover.subtitle", @"Use the playing track's Canvas or animated artwork in the playlist header"),
+                SGModRow *motion = SGOptionRow(SGL(@"settings.playlist.animated_cover.title", @"Animated playlist cover"),
+                    SGL(@"settings.playlist.animated_cover.subtitle", @"Temporarily replace the cover with the playing playlist track's Canvas or animated artwork"),
                     SGRKeyPlaylistAnimatedCover);
                 motion.changed = ^(BOOL on) {
                     [NSNotificationCenter.defaultCenter postNotificationName:SGRPlaylistMotionDidChangeNotification object:nil];

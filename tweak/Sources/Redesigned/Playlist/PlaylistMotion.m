@@ -1,24 +1,30 @@
-// Playlist redesign: the playing track's Canvas or animated artwork in a playlist header.
-//
-// PlaylistHeader.x calls these functions through dlsym so harnesses that compile the header without this file
-// keep working. The footer's SGMotionFollower walks the same sources as the player and lock screen, one track at
-// a time, and stops under Reduce Motion, Low Power Mode or while the app or page is not in front.
+// Playlist artwork motion is an opt-in replacement for the playlist's own cover, only while that playlist plays.
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 #import "Core/SGCore.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
+#import "Shared/Player/PlayerState.h"
 #import "Playlist.h"
+
+extern void SGRPlaylistHeroSetMotionPoster(UIView *hero, UIImage *poster);
+extern void SGRPlaylistHeroClearMotionPoster(UIView *hero);
 
 static char kMotionControllerKey;
 
 @interface SGRPlaylistMotionController : NSObject
 @property (nonatomic, weak) UIView *hero;
 @property (nonatomic, weak) UIImageView *picture;
+@property (nonatomic, copy) NSString *playlistURI;
 - (instancetype)initWithHero:(UIView *)hero picture:(UIImageView *)picture;
+- (void)setPlaylistContext:(NSString *)playlistURI;
+- (BOOL)canShowMotionForState:(SPTPlayerState *)state;
+- (BOOL)canShowMotion;
+- (void)clearMotion;
 - (void)setMotionFile:(NSURL *)file;
 - (void)layout;
 - (void)windowChanged;
 - (void)detach;
+- (CALayer *)motionLayer;
 @end
 
 @implementation SGRPlaylistMotionController {
@@ -28,14 +34,22 @@ static char kMotionControllerKey;
     SGMotionFollower *_follower;
     id _changeObserver;
     NSArray *_lifecycleObservers;
+    NSUInteger _generation;
 }
 
-static BOOL motionAllowed(SGRPlaylistMotionController *self) {
+- (BOOL)canShowMotionForState:(SPTPlayerState *)state {
     UIView *hero = self.hero;
     UIImageView *picture = self.picture;
-    return hero && picture && !picture.hidden && hero.window != nil && SGEnabled(SGRKeyPlaylistAnimatedCover)
-        && UIApplication.sharedApplication.applicationState == UIApplicationStateActive
-        && !UIAccessibilityIsReduceMotionEnabled() && !NSProcessInfo.processInfo.isLowPowerModeEnabled;
+    return hero && picture && !picture.hidden && hero.window != nil &&
+        SGHidden(SGRKeyPlaylistAnimatedCover) &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        !UIAccessibilityIsReduceMotionEnabled() && !NSProcessInfo.processInfo.isLowPowerModeEnabled &&
+        state && state.isPlaying && !state.isPaused && self.playlistURI.length &&
+        [SGURIString(state.contextURI) isEqualToString:self.playlistURI];
+}
+
+- (BOOL)canShowMotion {
+    return [self canShowMotionForState:SGPlayerState()];
 }
 
 - (instancetype)initWithHero:(UIView *)hero picture:(UIImageView *)picture {
@@ -45,13 +59,14 @@ static BOOL motionAllowed(SGRPlaylistMotionController *self) {
     _layer = [AVPlayerLayer layer];
     _layer.videoGravity = AVLayerVideoGravityResizeAspectFill;
     _layer.hidden = YES;
-    // Above the hero's picture layer: UIImageView can draw its own image above sublayers added to it.
-    [hero.layer addSublayer:_layer];
+    [picture.superview.layer addSublayer:_layer];
 
     __weak SGRPlaylistMotionController *weakSelf = self;
     _follower = [[SGMotionFollower alloc] initWithBegin:^BOOL(NSString *uri, SPTPlayerState *state) {
         SGRPlaylistMotionController *strongSelf = weakSelf;
-        return strongSelf ? motionAllowed(strongSelf) : NO;
+        if (!strongSelf) return NO;
+        [strongSelf clearMotion];
+        return uri.length && [strongSelf canShowMotionForState:state];
     } found:^(NSString *uri, NSURL *file) {
         [weakSelf setMotionFile:file];
     }];
@@ -59,7 +74,7 @@ static BOOL motionAllowed(SGRPlaylistMotionController *self) {
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SGRPlaylistMotionController *strongSelf = weakSelf;
             if (!strongSelf) return;
-            if (!motionAllowed(strongSelf)) [strongSelf setMotionFile:nil];
+            if (![strongSelf canShowMotion]) [strongSelf clearMotion];
             [strongSelf->_follower restart];
         }];
     NSMutableArray *lifecycle = [NSMutableArray array];
@@ -69,7 +84,7 @@ static BOOL motionAllowed(SGRPlaylistMotionController *self) {
             usingBlock:^(NSNotification *note) {
                 SGRPlaylistMotionController *strongSelf = weakSelf;
                 if (!strongSelf) return;
-                if (!motionAllowed(strongSelf)) [strongSelf setMotionFile:nil];
+                if (![strongSelf canShowMotion]) [strongSelf clearMotion];
                 [strongSelf->_follower restart];
             }];
         [lifecycle addObject:observer];
@@ -84,14 +99,19 @@ static BOOL motionAllowed(SGRPlaylistMotionController *self) {
     [_player pause];
 }
 
+- (void)setPlaylistContext:(NSString *)playlistURI {
+    if ([_playlistURI isEqualToString:playlistURI]) return;
+    _playlistURI = [playlistURI copy];
+    [_follower restart];
+}
+
 - (void)layout {
-    UIView *hero = self.hero;
     UIImageView *picture = self.picture;
-    if (!hero || !picture) return;
-    _layer.frame = hero.bounds;
-    _layer.hidden = picture.hidden || _layer.player == nil;
-    if (picture.hidden) [_player pause];
-    else if (_layer.player) [_player play];
+    if (!picture || picture.hidden || ![self canShowMotion]) {
+        [self clearMotion];
+        return;
+    }
+    _layer.frame = picture.frame;
 }
 
 - (void)windowChanged {
@@ -102,44 +122,74 @@ static BOOL motionAllowed(SGRPlaylistMotionController *self) {
             if (strongSelf) [strongSelf->_follower restart];
         });
     } else {
-        [self setMotionFile:nil];
+        [self clearMotion];
     }
+}
+
+- (void)clearMotion {
+    _generation++;
+    [_player pause];
+    _layer.player = nil;
+    _layer.hidden = YES;
+    _looper = nil;
+    _player = nil;
+    if (self.hero) SGRPlaylistHeroClearMotionPoster(self.hero);
 }
 
 - (void)setMotionFile:(NSURL *)file {
-    if (!file || !motionAllowed(self)) {
-        [_player pause];
-        _layer.player = nil;
-        _layer.hidden = YES;
-        _looper = nil;
-        _player = nil;
+    if (!file || ![self canShowMotion]) {
+        [self clearMotion];
         return;
     }
+    [self clearMotion];
+    NSUInteger generation = ++_generation;
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:file];
     AVQueuePlayer *player = [AVQueuePlayer queuePlayerWithItems:@[]];
     if (!item || !player) return;
-    [_player pause];
     _player = player;
     _looper = [AVPlayerLooper playerLooperWithPlayer:player templateItem:item];
     _layer.player = player;
-    _layer.hidden = self.picture.hidden;
-    [player play];
-    SGLog(@"playlist motion: playing %@", file.lastPathComponent);
+    _layer.frame = self.picture.frame;
+    __weak SGRPlaylistMotionController *weakSelf = self;
+    SGMotionPoster(file, ^(UIImage *poster) {
+        SGRPlaylistMotionController *strongSelf = weakSelf;
+        if (!strongSelf || generation != strongSelf->_generation || !poster || ![strongSelf canShowMotion]) {
+            if (strongSelf && generation == strongSelf->_generation) [strongSelf clearMotion];
+            return;
+        }
+        SGRPlaylistHeroSetMotionPoster(strongSelf.hero, poster);
+        strongSelf->_layer.hidden = NO;
+        [strongSelf->_player play];
+        SGLog(@"playlist motion: replacing cover with %@", file.lastPathComponent);
+    });
 }
 
 - (void)detach {
-    [self setMotionFile:nil];
+    [self clearMotion];
     [_layer removeFromSuperlayer];
     _layer = nil;
+}
+
+- (CALayer *)motionLayer {
+    return _layer;
 }
 
 @end
 
 __attribute__((visibility("default"))) void SGRPlaylistHeroMotionAttach(UIView *hero, UIImageView *picture) {
-    if (!hero || !picture) return;
-    if (objc_getAssociatedObject(hero, &kMotionControllerKey)) return;
+    if (!hero || !picture || objc_getAssociatedObject(hero, &kMotionControllerKey)) return;
     SGRPlaylistMotionController *controller = [[SGRPlaylistMotionController alloc] initWithHero:hero picture:picture];
     objc_setAssociatedObject(hero, &kMotionControllerKey, controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+__attribute__((visibility("default"))) void SGRPlaylistHeroMotionContext(UIView *hero, NSString *playlistURI) {
+    SGRPlaylistMotionController *controller = objc_getAssociatedObject(hero, &kMotionControllerKey);
+    [controller setPlaylistContext:playlistURI];
+}
+
+__attribute__((visibility("default"))) CALayer *SGRPlaylistHeroMotionLayer(UIView *hero) {
+    SGRPlaylistMotionController *controller = objc_getAssociatedObject(hero, &kMotionControllerKey);
+    return [controller motionLayer];
 }
 
 __attribute__((visibility("default"))) void SGRPlaylistHeroMotionLayout(UIView *hero) {
