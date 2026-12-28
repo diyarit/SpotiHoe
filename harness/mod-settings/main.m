@@ -332,8 +332,47 @@ static void lockScreenSizeChoiceChecks(void) {
     NSLog(@"[harness] lock screen text size choice PASS");
 }
 
+static SGModRow *lockScreenRowNamed(NSArray<SGModRow *> *rows, NSString *title) {
+    for (SGModRow *row in rows) if ([row.title isEqual:title]) return row;
+    return nil;
+}
+
+static void lockScreenStyleVisibilityChecks(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    id savedArtwork = [defaults objectForKey:SGKeyLockScreenArtwork];
+    NSArray<NSNumber *> *choices = @[
+        @(SGLockArtworkOff), @(SGLockArtworkMotion), @(SGLockArtworkLyrics),
+        @(SGLockArtworkEverySong), @(SGLockArtworkMotionLyrics),
+    ];
+    for (NSNumber *choice in choices) {
+        SGSetInt(SGKeyLockScreenArtwork, choice.integerValue);
+        NSArray<SGModRow *> *rows = SGLockScreenMotionRows();
+        BOOL showsLyrics = SGLockArtworkShowsLyrics((SGLockArtwork)choice.integerValue);
+        NSArray<NSString *> *lyricsRowTitles = @[
+            SGL(@"settings.lockscreen.lyrics_style.title", @"Lyrics style"),
+            SGL(@"settings.lockscreen.lyrics_layout.title", @"Layout"),
+            SGL(@"settings.lockscreen.lyrics_size.title", @"Text size"),
+            SGL(@"settings.lockscreen.translations.title", @"Translations"),
+            SGL(@"settings.lockscreen.keep_widget_cover.title", @"Keep original widget cover"),
+        ];
+        for (NSString *title in lyricsRowTitles) {
+            SGModRow *row = lockScreenRowNamed(rows, title);
+            HARNESS_CHECK(row && row.visible && row.visible() == showsLyrics);
+        }
+        SGModRow *star = lockScreenRowNamed(rows, SGL(@"settings.lockscreen.star_switch.title", @"Switch with the star"));
+        HARNESS_CHECK(star.visible && star.visible() == (choice.integerValue != SGLockArtworkOff));
+    }
+    if (savedArtwork) [defaults setObject:savedArtwork forKey:SGKeyLockScreenArtwork];
+    else [defaults removeObjectForKey:SGKeyLockScreenArtwork];
+    SGPrefsChanged();
+    NSLog(@"[harness] lock screen style visibility PASS");
+}
+
 static void refactorChecks(void) {
-    if (@available(iOS 26.0, *)) lockScreenSizeChoiceChecks();
+    if (@available(iOS 26.0, *)) {
+        lockScreenSizeChoiceChecks();
+        lockScreenStyleVisibilityChecks();
+    }
     UITableViewController *gestures = (id)SGGesturesSettingsPage();
     UITableView *gestureTable = gestures.tableView;
     NSIndexPath *split = [NSIndexPath indexPathForRow:0 inSection:1];

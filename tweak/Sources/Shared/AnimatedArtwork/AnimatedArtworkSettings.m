@@ -27,7 +27,7 @@ SGLockArtwork SGLockScreenArtwork(void) {
     return SGLockArtworkOff;
 }
 
-NSArray *SGLockScreenMotionRows(void) {
+NSArray<SGModRow *> *SGLockScreenMotionRows(void) {
     if (@available(iOS 26.0, *)) {
         SGLockScreenArtwork();   // moves the old switch over before the row reads the new key
         SGModRow *style = SGChoiceRow(SGL(@"settings.lockscreen.lyrics_style.title", @"Lyrics style"), SGL(@"settings.lockscreen.lyrics_style.subtitle", @"Still draws each line once; Animated gently moves the selected background. Applies when moving artwork is unavailable."),

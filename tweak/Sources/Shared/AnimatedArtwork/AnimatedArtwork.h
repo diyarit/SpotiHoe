@@ -193,7 +193,7 @@ void SGMotionOpeningPoster(NSURL *file, void (^done)(UIImage *poster));
 
 // Settings: what the lock screen shows and the lyrics' style; below iOS 26 the one row
 // SGLockScreenArtworkNeedsRow, which says the setting needs iOS 26 and, tapped, why.
-NSArray *SGLockScreenMotionRows(void);
+NSArray<SGModRow *> *SGLockScreenMotionRows(void);
 SGModRow *SGLockScreenArtworkNeedsRow(void);
 // Mod > Storage: downloaded covers and artist photos, cleared only after confirmation.
 SGModRow *SGArtworkCacheRow(void);
