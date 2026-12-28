@@ -662,8 +662,6 @@
 "settings.artistblock.pick.featured.format" = "%@ (featured)";
 "settings.artistblock.title" = "Blocked Artists";
 
-"settings.artwork.low_data.subtitle" = "Allow moving artwork downloads while Low Data Mode is on";
-"settings.artwork.low_data.title" = "Download in Low Data Mode";
 "settings.artwork.source.applemusic.detail" = "The album's animated cover";
 "settings.artwork.source.canvas.detail" = "The track's own looping video";
 "settings.artwork.source.canvas.name" = "Spotify Canvas";

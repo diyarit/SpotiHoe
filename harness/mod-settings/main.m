@@ -332,8 +332,54 @@ static void lockScreenSizeChoiceChecks(void) {
     NSLog(@"[harness] lock screen text size choice PASS");
 }
 
+static void lockScreenStyleVisibilityChecks(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    id savedOrder = [defaults objectForKey:SGKeyLockScreenArtworkOrder];
+    id savedArtwork = [defaults objectForKey:SGKeyLockScreenArtwork];
+    NSArray<NSString *> *styleTitles = @[
+        SGL(@"settings.lockscreen.artwork.canvas.section", @"Canvas"),
+        SGL(@"settings.lockscreen.artwork.lyrics.section", @"Lyrics Style (Lockscreen)"),
+        SGL(@"settings.lockscreen.artwork.colorful.section", @"Colourful Style (Lockscreen)"),
+    ];
+
+    [defaults setObject:@[@"fill", @"default"] forKey:SGKeyLockScreenArtworkOrder];
+    NSArray<SGModSection *> *sections = SGLockScreenMotionSections();
+    NSUInteger flatCount = 0;
+    for (SGModSection *section in sections) flatCount += section.rows.count;
+    NSArray *rows = SGLockScreenMotionRows();
+    HARNESS_CHECK(rows.count == flatCount);
+    for (id row in rows) HARNESS_CHECK([row isKindOfClass:SGModRow.class]);
+    for (NSUInteger index = 0; index < styleTitles.count; index++) {
+        SGModSection *section = nil;
+        for (SGModSection *candidate in sections)
+            if ([candidate.title isEqual:styleTitles[index]]) section = candidate;
+        HARNESS_CHECK(section != nil);
+        for (SGModRow *row in section.rows) HARNESS_CHECK(row.visible && !row.visible());
+    }
+
+    [defaults setObject:@[@"canvas", @"lyrics", @"colorful", @"default"] forKey:SGKeyLockScreenArtworkOrder];
+    sections = SGLockScreenMotionSections();
+    for (NSUInteger index = 0; index < styleTitles.count; index++) {
+        SGModSection *section = nil;
+        for (SGModSection *candidate in sections)
+            if ([candidate.title isEqual:styleTitles[index]]) section = candidate;
+        HARNESS_CHECK(section != nil);
+        for (SGModRow *row in section.rows) HARNESS_CHECK(row.visible && row.visible());
+    }
+
+    if (savedOrder) [defaults setObject:savedOrder forKey:SGKeyLockScreenArtworkOrder];
+    else [defaults removeObjectForKey:SGKeyLockScreenArtworkOrder];
+    if (savedArtwork) [defaults setObject:savedArtwork forKey:SGKeyLockScreenArtwork];
+    else [defaults removeObjectForKey:SGKeyLockScreenArtwork];
+    SGPrefsChanged();
+    NSLog(@"[harness] lock screen style visibility and rows PASS");
+}
+
 static void refactorChecks(void) {
-    if (@available(iOS 26.0, *)) lockScreenSizeChoiceChecks();
+    if (@available(iOS 26.0, *)) {
+        lockScreenSizeChoiceChecks();
+        lockScreenStyleVisibilityChecks();
+    }
     UITableViewController *gestures = (id)SGGesturesSettingsPage();
     UITableView *gestureTable = gestures.tableView;
     NSIndexPath *split = [NSIndexPath indexPathForRow:0 inSection:1];

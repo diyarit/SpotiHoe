@@ -218,21 +218,25 @@ NSArray<SGModSection *> *SGLockScreenMotionSections(void) {
             SGKeyLockScreenStar);
         star.changed = ^(BOOL on) { SGLockScreenStarEnsureView(); };
         SGModRow *sources = SGMotionSourcesRow();
+        sources.visible = ^BOOL { return [SGLockScreenStarViewOrder() containsObject:kStarCanvas]; };
         SGModRow *colorfulSize = SGSliderRow(SGL(@"settings.lockscreen.artwork.colorful_size.title", @"Fallback cover size"),
             SGL(@"settings.lockscreen.artwork.colorful_size.subtitle", @"Size of the cover in the Colourful lock-screen style."),
             0.25, 0.85, 0.05, ^double { return SGLockScreenCoverArtworkScale(); },
             ^(double value) { SGSetInt(SGKeyLockScreenCoverArtworkScale, (NSInteger)lround(value * 100)); },
             ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value * 100]; });
+        colorfulSize.visible = ^BOOL { return [SGLockScreenStarViewOrder() containsObject:kStarColorful]; };
         NSArray<SGModRow *> *lyricsRows = @[
             style, layout, dim, size, translation, widgetCover,
         ];
         NSArray<SGModRow *> *background = SGLyricsBackgroundRows(@"spotihoe.lockscreen.background");
         background.firstObject.subtitle = SGL(@"settings.background.mode.subtitle", @"Used for lyrics when moving artwork is unavailable or the selected layout uses the album background.");
-        for (SGModRow *row in background) row.visible = nil;
+        NSArray<SGModRow *> *lyricsStyleRows = [lyricsRows arrayByAddingObjectsFromArray:background];
+        for (SGModRow *row in lyricsStyleRows)
+            row.visible = ^BOOL { return [SGLockScreenStarViewOrder() containsObject:kStarLyrics]; };
         NSMutableArray<SGModSection *> *sections = [@[
             SGSection(SGL(@"settings.lockscreen.artwork.section", @"Styles"), @[SGLockScreenStarViewsRow(), star]),
             SGSection(SGL(@"settings.lockscreen.artwork.canvas.section", @"Canvas"), @[sources]),
-            SGSection(SGL(@"settings.lockscreen.artwork.lyrics.section", @"Lyrics Style (Lockscreen)"), [lyricsRows arrayByAddingObjectsFromArray:background]),
+            SGSection(SGL(@"settings.lockscreen.artwork.lyrics.section", @"Lyrics Style (Lockscreen)"), lyricsStyleRows),
             SGSection(SGL(@"settings.lockscreen.artwork.colorful.section", @"Colourful Style (Lockscreen)"), @[colorfulSize]),
         ] mutableCopy];
         return sections;
@@ -241,7 +245,10 @@ NSArray<SGModSection *> *SGLockScreenMotionSections(void) {
 }
 
 NSArray *SGLockScreenMotionRows(void) {
-    return SGLockScreenMotionSections();
+    NSMutableArray<SGModRow *> *rows = [NSMutableArray array];
+    for (SGModSection *section in SGLockScreenMotionSections())
+        [rows addObjectsFromArray:section.rows];
+    return rows;
 }
 
 #pragma mark - downloaded covers and artist photos
