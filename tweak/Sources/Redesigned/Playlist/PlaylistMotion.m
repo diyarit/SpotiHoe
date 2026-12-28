@@ -11,7 +11,7 @@ extern void SGRPlaylistHeroClearMotionPoster(UIView *hero);
 
 static char kMotionControllerKey;
 
-@interface SGRPlaylistMotionController : NSObject
+@interface SGRPlaylistMotionController : NSObject <SGPlayerStateObserver>
 @property (nonatomic, weak) UIView *hero;
 @property (nonatomic, weak) UIImageView *picture;
 @property (nonatomic, copy) NSString *playlistURI;
@@ -35,6 +35,9 @@ static char kMotionControllerKey;
     id _changeObserver;
     NSArray *_lifecycleObservers;
     NSUInteger _generation;
+    NSString *_observedContextURI;
+    BOOL _observedPlaying;
+    BOOL _hasObservedPlayerState;
 }
 
 - (BOOL)canShowMotionForState:(SPTPlayerState *)state {
@@ -70,6 +73,8 @@ static char kMotionControllerKey;
     } found:^(NSString *uri, NSURL *file) {
         [weakSelf setMotionFile:file];
     }];
+    SGAddPlayerStateObserver(self);
+    [self playerStateDidChange:SGPlayerState()];
     _changeObserver = [NSNotificationCenter.defaultCenter addObserverForName:SGRPlaylistMotionDidChangeNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             SGRPlaylistMotionController *strongSelf = weakSelf;
@@ -100,8 +105,22 @@ static char kMotionControllerKey;
 }
 
 - (void)setPlaylistContext:(NSString *)playlistURI {
-    if ([_playlistURI isEqualToString:playlistURI]) return;
+    if (_playlistURI == playlistURI || [_playlistURI isEqualToString:playlistURI]) return;
     _playlistURI = [playlistURI copy];
+    [_follower restart];
+}
+
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    if (!state) return;
+    NSString *contextURI = SGURIString(state.contextURI);
+    BOOL playing = state.isPlaying && !state.isPaused;
+    BOOL contextChanged = !(_observedContextURI == contextURI || [_observedContextURI isEqualToString:contextURI]);
+    BOOL playbackChanged = !_hasObservedPlayerState || _observedPlaying != playing;
+    _observedContextURI = [contextURI copy];
+    _observedPlaying = playing;
+    _hasObservedPlayerState = YES;
+    if (!contextChanged && !playbackChanged) return;
+    if (![self canShowMotionForState:state]) [self clearMotion];
     [_follower restart];
 }
 
