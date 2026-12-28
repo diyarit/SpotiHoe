@@ -1460,6 +1460,8 @@
 "settings.home.look.subtitle" = "Top picks and its color, and the title's glass pill; off, Home as the redesign had it";
 "settings.home.look.title" = "Home look";
 "settings.home.on_home.header" = "On Home";
+"settings.home.original_glass.subtitle" = "Use the original glass-style shortcut tiles";
+"settings.home.original_glass.title" = "Original Glass";
 "settings.home.pill.devices" = "Devices";
 "settings.home.playing_color.subtitle" = "Use the current song's cover color behind the Home title";
 "settings.home.playing_color.title" = "Playing song's color";
