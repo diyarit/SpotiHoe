@@ -1,6 +1,6 @@
 // The redesign's Home page of Mod Settings: Top picks and where its cards come from, what stays on Home, and
-// one switch per shelf Home has shown lately (HomeShelves.m). Every switch is read as Home lays out, so a
-// change needs a restart (SGRestartNote). It leads with a preview of Home (Kit/SGRPagePreview.h) that follows them.
+// one switch per shelf Home has shown lately (HomeShelves.m). Original Glass is latched at launch; the page restart
+// note (SGRestartNote) applies to it. It leads with a preview of Home (Kit/SGRPagePreview.h) that follows them.
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Redesigned/Kit/SGRTokens.h"
@@ -82,7 +82,7 @@ static SGRPagePreview *homePreview(NSArray<NSString *> *shelves, NSDictionary<NS
         for (UIView *view in @[cover, bar, playing]) [tile addSubview:view];
         [tiles addObject:@[tile, cover, bar, playing]];
     }
-    __block BOOL glass = YES;
+    __block BOOL glass = YES, originalGlass = NO;
     UIView *shortcuts = [card addPartWithLayout:^CGFloat(UIView *part, CGFloat width, CGFloat unit) {
         CGFloat gap = kShortcutGap * unit, height = kShortcut * unit, pad = kShortcutPad * unit;
         CGFloat tileWidth = (width - 2 * SGRPagePreviewMargin - (kShortcutColumns - 1) * gap) / kShortcutColumns;
@@ -90,11 +90,15 @@ static SGRPagePreview *homePreview(NSArray<NSString *> *shelves, NSDictionary<NS
             NSUInteger row = i / kShortcutColumns, column = i % kShortcutColumns;
             UIColor *color = SGRFieldColorFor(SGRPreviewColor(i + kCoversPerShelf));
             views[0].frame = CGRectMake(SGRPagePreviewMargin + column * (tileWidth + gap), row * (height + gap), tileWidth, height);
-            views[0].layer.cornerRadius = (glass ? kPillRadius : kTileRadius) * unit;
-            views[0].backgroundColor = glass ? SGRElevated(color) : SGRElevated(UIColor.blackColor);
+            views[0].layer.cornerRadius = originalGlass ? MIN(SGRHomeOriginalTileRadius * unit, height / 2) :
+                (glass ? kPillRadius : kTileRadius) * unit;
+            views[0].layer.borderWidth = originalGlass ? unit : 0;
+            views[0].layer.borderColor = originalGlass ? [UIColor colorWithWhite:1 alpha:0.22].CGColor : UIColor.clearColor.CGColor;
+            views[0].backgroundColor = originalGlass ? color : glass ? SGRElevated(color) : SGRElevated(UIColor.blackColor);
             views[1].frame = CGRectMake(0, 0, height, height);
-            views[1].alpha = !glass;
-            CGFloat barHeight = (glass ? kBoldBar : kShortcutBar) * unit, x = glass ? pad : height + pad;
+            views[1].alpha = !glass || originalGlass;
+            CGFloat barHeight = (glass && !originalGlass ? kBoldBar : kShortcutBar) * unit;
+            CGFloat x = glass && !originalGlass ? pad : height + pad;
             views[2].frame = CGRectMake(x, (height - barHeight) / 2, (tileWidth - x) * kShortcutBarShare, barHeight);
             CGFloat glyph = kPlaying * unit;
             views[3].frame = CGRectMake(tileWidth - pad - glyph, (height - glyph) / 2, glyph, glyph);
@@ -144,6 +148,7 @@ static SGRPagePreview *homePreview(NSArray<NSString *> *shelves, NSDictionary<NS
         NSMutableDictionary *state = [NSMutableDictionary dictionary];
         state[SGRKeyHomeLook] = @(SGEnabled(SGRKeyHomeLook));
         state[SGRKeyHomeShortcutGlass] = @(SGRHomeShortcutGlassStored());
+        state[SGRKeyHomeOriginalGlass] = @(SGRHomeOriginalGlassStored());
         state[SGRKeyHomeTopPicks] = @(SGEnabled(SGRKeyHomeTopPicks));
         state[SGRKeyHomeTopPicksColour] = @(SGEnabled(SGRKeyHomeTopPicksColour));
         state[SGRKeyHomeTopPicksHeading] = @(SGHidden(SGRKeyHomeTopPicksHeading));
@@ -172,8 +177,11 @@ static SGRPagePreview *homePreview(NSArray<NSString *> *shelves, NSDictionary<NS
             source = [identities indexOfObjectPassingTest:^BOOL(id identity, NSUInteger i, BOOL *stop) { return !shelfHidden(identity); }];
         }
         BOOL look = on(SGRKeyHomeLook);
-        if (glass != on(SGRKeyHomeShortcutGlass)) [preview revealPart:shortcuts];
+        BOOL nextGlass = on(SGRKeyHomeShortcutGlass);
+        BOOL nextOriginalGlass = nextGlass && on(SGRKeyHomeOriginalGlass);
+        if (glass != nextGlass || originalGlass != nextOriginalGlass) [preview revealPart:shortcuts];
         glass = on(SGRKeyHomeShortcutGlass);
+        originalGlass = nextOriginalGlass;
         BOOL topShown = look && on(SGRKeyHomeTopPicks) && source != NSNotFound;
         if (title.inPill != look || title.hardEdge != on(SGRKeyHomeKeepTitle)) [preview revealPart:title.part];
         title.inPill = look;
@@ -222,6 +230,10 @@ UIViewController *SGRHomeSettingsPage(void) {
     SGModRow *glass = SGSwitchRow(SGL(@"settings.home.shortcut_glass.title", @"Glass shortcuts"), SGL(@"settings.home.shortcut_glass.subtitle", @"The shortcuts as tinted glass pills with bold names"), SGRKeyHomeShortcutGlass);
     // Unset, the switch is what the Home look is.
     glass.readSwitch = ^BOOL { return SGRHomeShortcutGlassStored(); };
+    glass.defaultOn = SGEnabled(SGRKeyHomeLook);
+    SGModRow *originalGlass = SGOptionRow(SGL(@"settings.home.original_glass.title", @"Original Glass"),
+                                          SGL(@"settings.home.original_glass.subtitle", @"Use the original glass-style shortcut tiles"), SGRKeyHomeOriginalGlass);
+    originalGlass.waitsOn = SGRKeyHomeShortcutGlass;
     SGModRow *topPicks = SGRHomeTopPicksRow();
     topPicks.waitsOn = SGRKeyHomeLook;
     from.waitsOn = SGRKeyHomeTopPicks;
@@ -252,7 +264,7 @@ UIViewController *SGRHomeSettingsPage(void) {
     for (SGModRow *row in [@[look, topPicks] arrayByAddingObjectsFromArray:onHome]) names[row.key] = row.title;
 
     return SGRPagePreviewPage(SGL(@"settings.home.title", @"Home"), homePreview(shelves, names), SGRestartNote, @[
-        SGNotedSection(nil, @[look, glass, topPicks, from, colour, heading],
+        SGNotedSection(nil, @[look, glass, originalGlass, topPicks, from, colour, heading],
                        SGL(@"settings.home.top_picks_missing.note", @"A shelf Home does not show today leaves Top picks off until it is back.")),
         SGSection(SGL(@"settings.home.on_home.header", @"On Home"), onHome),
         SGNotedSection(SGL(@"settings.home.shelves.header", @"Shelves"), rows, SGL(@"settings.home.shelves.note", @"The shelves Home has shown in the last 30 days. A shelf is known by its heading, so one "

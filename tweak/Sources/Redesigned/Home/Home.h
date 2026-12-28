@@ -34,11 +34,14 @@ BOOL SGRHomeLook(void);
 #define SGRHomeFollowingListKey @"followingList"
 // The shortcut tiles as tinted glass pills (HomeTiles.m): the rim, the stronger tint, the rounder pill and cover and the
 // bold names; off, Spotify's tiles. Its own switch, apart from the Home look; unset, it is what the Home look is, so
-// whoever had the look off keeps the plain shortcuts. SGRHomeShortcutGlass is read at launch; ...Stored as it is now,
-// for the settings page.
+// whoever had the look off keeps the plain shortcuts. Both tile styles are latched at launch; their stored accessors
+// are for settings and previews.
 #define SGRKeyHomeShortcutGlass @"spotihoe.redesign.home.shortcutGlass"
+#define SGRKeyHomeOriginalGlass @"spotihoe.redesign.home.originalGlass"
 BOOL SGRHomeShortcutGlass(void);
 BOOL SGRHomeShortcutGlassStored(void);
+BOOL SGRHomeOriginalGlass(void);
+BOOL SGRHomeOriginalGlassStored(void);
 // Top picks (HomeTopPicks.x): the shelf nearest the top drawn large above the shortcuts. On until switched off.
 #define SGRKeyHomeTopPicks @"spotihoe.redesign.home.topPicks"
 // The shelf Top picks draws, by its identity (SGRHomeShelfIdentity); unset, the first shelf.
@@ -102,6 +105,7 @@ void SGRHomeStyleTile(UIView *tile);
 void SGRHomeUnstyleTile(UIView *button);
 // A tile's corner radius: 14, measured off the reference's 48pt pills (41px at 3px/pt), continuous.
 extern const CGFloat SGRHomeTileRadius;
+extern const CGFloat SGRHomeOriginalTileRadius;
 
 // The surface color a cover gives a tile or a card (Kit/SGRPalette.h, +tintForImage:), kept by the image while it
 // lives: from the cache at once, else worked out off the main thread. nil when the image has no bitmap to read.

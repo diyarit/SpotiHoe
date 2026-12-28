@@ -159,6 +159,16 @@ BOOL SGRHomeShortcutGlass(void) {
     return state == 1;
 }
 
+BOOL SGRHomeOriginalGlassStored(void) {
+    return SGFlag(SGRKeyHomeOriginalGlass, NO);
+}
+
+BOOL SGRHomeOriginalGlass(void) {
+    static int state = -1;
+    if (state < 0) state = SGRHomeOriginalGlassStored() ? 1 : 0;
+    return state == 1 && SGRHomeShortcutGlass();
+}
+
 NSString *SGRHomeTopPicksFrom(void) {
     NSString *from = [NSUserDefaults.standardUserDefaults stringForKey:SGRKeyHomeTopPicksFrom];
     return from.length ? from : nil;

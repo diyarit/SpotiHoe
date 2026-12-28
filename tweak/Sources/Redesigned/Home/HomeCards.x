@@ -63,7 +63,8 @@ static void style(UIView *button) {
         SGRHomeContentChanged(button);
         settle(button);
         SGRHomeStyleLargeCard(button);
-        CGFloat radius = SGRHomeShortcutGlass() ? SGRHomeTileRadius : SGRRadiusCover;
+        CGFloat radius = SGRHomeOriginalGlass() ? SGRHomeOriginalTileRadius :
+            SGRHomeShortcutGlass() ? SGRHomeTileRadius : SGRRadiusCover;
         roundCorners(button, radius);
         if (button.superview.layer.cornerRadius > 0) roundCorners(button.superview, radius);
         SGRHomeStyleTile(button);
