@@ -217,9 +217,6 @@ NSArray<SGModSection *> *SGLockScreenMotionSections(void) {
             SGL(@"settings.lockscreen.star_switch.subtitle", @"Cycle through the enabled full-screen artwork styles in order"),
             SGKeyLockScreenStar);
         star.changed = ^(BOOL on) { SGLockScreenStarEnsureView(); };
-        SGModRow *lowData = SGOptionRow(SGL(@"settings.artwork.low_data.title", @"Download in Low Data Mode"),
-            SGL(@"settings.artwork.low_data.subtitle", @"Allow moving artwork downloads while Low Data Mode is on"),
-            SGKeyMotionLowData);
         SGModRow *sources = SGMotionSourcesRow();
         SGModRow *colorfulSize = SGSliderRow(SGL(@"settings.lockscreen.artwork.colorful_size.title", @"Fallback cover size"),
             SGL(@"settings.lockscreen.artwork.colorful_size.subtitle", @"Size of the cover in the Colourful lock-screen style."),
@@ -234,13 +231,17 @@ NSArray<SGModSection *> *SGLockScreenMotionSections(void) {
         for (SGModRow *row in background) row.visible = nil;
         NSMutableArray<SGModSection *> *sections = [@[
             SGSection(SGL(@"settings.lockscreen.artwork.section", @"Styles"), @[SGLockScreenStarViewsRow(), star]),
-            SGSection(SGL(@"settings.lockscreen.artwork.canvas.section", @"Canvas"), @[sources, lowData]),
+            SGSection(SGL(@"settings.lockscreen.artwork.canvas.section", @"Canvas"), @[sources]),
             SGSection(SGL(@"settings.lockscreen.artwork.lyrics.section", @"Lyrics Style (Lockscreen)"), [lyricsRows arrayByAddingObjectsFromArray:background]),
             SGSection(SGL(@"settings.lockscreen.artwork.colorful.section", @"Colourful Style (Lockscreen)"), @[colorfulSize]),
         ] mutableCopy];
         return sections;
     }
     return @[SGSection(SGL(@"settings.player.artwork.header", @"Artwork"), @[SGLockScreenArtworkNeedsRow()])];
+}
+
+NSArray *SGLockScreenMotionRows(void) {
+    return SGLockScreenMotionSections();
 }
 
 #pragma mark - downloaded covers and artist photos

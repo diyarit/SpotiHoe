@@ -60,7 +60,7 @@ static NSString *sg_coverPublishedID;
 static NSString *sg_picture;   // the picture the track names, for the cover's clip
 static NSUInteger sg_walk;   // presentation generation: track, choice and plain/lyrics ownership
 static _Atomic(SGLockArtwork) sg_choice; // applied on main, sampled by defaults posters
-static SGLockArtwork sg_configuredChoice;
+static _Atomic(SGLockArtwork) sg_configuredChoice;
 static _Atomic(CFAbsoluteTime) sg_demandAt;
 static dispatch_queue_t sg_queue;   // cuts clips and makes the cover's, one at a time
 static SGMotionFollower *sg_follower;
@@ -576,7 +576,7 @@ static void offerCover(void) {
                 if (!have) {
                     if (encodeToken.cancelled) return nil;
                     CGImageRef rendered = fill ? SGFillClipFrame(cover.CGImage, size)
-                                               : SGFluidClipFrame(cover.CGImage, size, coverScale);
+                                               : SGFluidClipFrameWithCoverScale(cover.CGImage, size, coverScale);
                     image = rendered ? [UIImage imageWithCGImage:rendered] : nil;
                     if (rendered) CGImageRelease(rendered);
                     os_unfair_lock_lock(&offer->lock);
@@ -603,7 +603,7 @@ static void offerCover(void) {
                 if (!image || offered.cancelled || encodeToken.cancelled) return NO;
                 BOOL (^current)(void) = ^BOOL { return !offered.cancelled && !encodeToken.cancelled; };
                 return fill ? SGFillClipWriteFrame(file, image.CGImage, size, current)
-                            : SGFluidClipWrite(file, cover.CGImage, size, coverScale, current);
+                            : SGFluidClipWriteWithCoverScale(file, cover.CGImage, size, coverScale, current);
             };
             // The store serializes the warm write and subsequent requests, including cache hits.
             if (cover && mayPrimeVideo()) SGMotionMakeFile(file, write, ^(BOOL ok) {});
@@ -688,8 +688,8 @@ static void retryPresentation(void) {
 
 static void startLockMotion(void) {
     if (@available(iOS 26.0, *)) {
-        sg_configuredChoice = SGLockScreenArtwork();
-        sg_choice = sg_configuredChoice;
+        atomic_store(&sg_configuredChoice, SGLockScreenArtwork());
+        atomic_store(&sg_choice, atomic_load(&sg_configuredChoice));
         SGLockScreenSetEffectiveArtwork(sg_choice);
         __block CGFloat coverScale = SGLockScreenCoverArtworkScale();
         sg_queue = dispatch_queue_create("spotihoe.lockscreen.motion", DISPATCH_QUEUE_SERIAL);
@@ -702,8 +702,8 @@ static void startLockMotion(void) {
         sg_follower = [[SGMotionFollower alloc] initWithBegin:^BOOL(NSString *uri, SPTPlayerState *state) {
             SGLockArtwork nextChoice = SGLockScreenArtwork();
             BOOL sameTrack = [uri isEqualToString:sg_trackURI];
-            BOOL changedChoice = nextChoice != sg_configuredChoice;
-            sg_configuredChoice = nextChoice;
+            BOOL changedChoice = nextChoice != atomic_load(&sg_configuredChoice);
+            atomic_store(&sg_configuredChoice, nextChoice);
             applyChoice(nextChoice);
             SGLockScreenSetEffectiveArtwork(nextChoice);
             if (!motionOn(nextChoice)) {
@@ -818,14 +818,14 @@ static void startLockMotion(void) {
         // background defaults write wait for main, which deadlocks launch while main waits on Spotify's CoreThread.
         SGLockArtworkObserve(^(NSNotification *note) {
             SGPrefsChanged();
-            if (SGLockScreenArtwork() == SGLockArtworkOff && sg_configuredChoice == SGLockArtworkOff) return;
+            if (SGLockScreenArtwork() == SGLockArtworkOff && atomic_load(&sg_configuredChoice) == SGLockArtworkOff) return;
             dispatch_async(dispatch_get_main_queue(), ^{
                 SGLockArtwork choice = SGLockScreenArtwork();
-                if (choice == SGLockArtworkOff && sg_configuredChoice == SGLockArtworkOff) return;
+                if (choice == SGLockArtworkOff && atomic_load(&sg_configuredChoice) == SGLockArtworkOff) return;
                 CGFloat newCoverScale = SGLockScreenCoverArtworkScale();
                 BOOL scaleChanged = newCoverScale != coverScale;
                 coverScale = newCoverScale;
-                if (choice == sg_configuredChoice) {
+                if (choice == atomic_load(&sg_configuredChoice)) {
                     if (!scaleChanged || sg_choice != SGLockArtworkEverySong || !sg_fallbackPicture) return;
                     cancelPresentation(NO);
                     if (sg_title.length) SGNowPlayingSetExtras(@"motion", nil, sg_title);

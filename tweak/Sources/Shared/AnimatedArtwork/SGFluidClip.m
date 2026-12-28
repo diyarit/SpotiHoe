@@ -25,7 +25,7 @@ typedef struct {
 } Parts;
 
 CGSize SGFluidClipSize(CGFloat pixels) {
-    return SGLyricsClipSize(MIN(pixels, 576));
+    return SGLyricsClipSize(MIN(pixels, SGFluidClipMaxWidthPixels));
 }
 
 static CGContextRef newContext(CGSize size, void *data, size_t bytesPerRow) {
@@ -155,7 +155,7 @@ static void drawFrame(CGContextRef context, Parts parts, CGSize size, CGFloat co
     CGContextDrawImage(context, coverFrame(size, coverScale), parts.cover);
 }
 
-CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size, CGFloat coverScale) {
+CGImageRef SGFluidClipFrameWithCoverScale(CGImageRef cover, CGSize size, CGFloat coverScale) {
     if (!cover || size.width < 1 || size.height < 1) return NULL;
     coverScale = MIN(MAX(coverScale, 0.2), 0.9);
     Parts parts = makeParts(cover, size, coverScale);
@@ -175,7 +175,7 @@ CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size, CGFloat coverScale) {
     return frame;
 }
 
-BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, CGFloat coverScale, BOOL (^current)(void)) {
+BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, CGFloat coverScale, BOOL (^current)(void)) {
     if (!file || !cover || size.width < 1 || size.height < 1) return NO;
     coverScale = MIN(MAX(coverScale, 0.2), 0.9);
     Parts parts = makeParts(cover, size, coverScale);
@@ -250,4 +250,14 @@ BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, CGFloat coverS
     }
     [NSFileManager.defaultManager removeItemAtURL:file error:nil];
     return [NSFileManager.defaultManager moveItemAtURL:partial toURL:file error:nil];
+}
+
+CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size) {
+    if (!cover) return NULL;
+    return SGLyricsClipFrame(cover, nil, nil, nil, size);
+}
+
+BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, BOOL (^current)(void)) {
+    if (!cover) return NO;
+    return SGLyricsClipWriteBackdrop(file, cover, size, SGFluidClipFPS, current);
 }
