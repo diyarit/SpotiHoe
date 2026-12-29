@@ -1227,7 +1227,7 @@ static void fadeRing(UIView *glass, CGFloat alpha) {
 }
 
 static char kFirstTop, kWrittenInset, kExtraInset, kWritingInset, kLift;
-static const CGFloat kFeedGap = 12;
+static const CGFloat kFeedGap = 18;
 
 static CGFloat feedAutoTopInset(UIScrollView *feed) {
     return MAX(0, feed.adjustedContentInset.top - feed.contentInset.top);
