@@ -55,13 +55,20 @@ static char kShuffleKey, kAddKey, kDownloadKey, kPlainDownloadKey, kInfoKey, kBl
 static char kHeroKey, kHeroHeightKey, kRestPlaneKey, kRowKey, kRowWatchedKey, kMoreKey, kCreatorKey, kPinnedMoreKey, kPinnedDownloadKey, kSortKey, kTitleKey;
 static char kIndependentActionsKey, kListKey;
 
-// PlaylistMotion.m is looked up at run time so harnesses that compile the header without it keep linking.
 typedef void (*SGRHeroMotionAttachFn)(UIView *, UIImageView *);
+typedef void (*SGRHeroMotionContextFn)(UIView *, NSString *);
 typedef void (*SGRHeroMotionViewFn)(UIView *);
+typedef CALayer *(*SGRHeroMotionLayerFn)(UIView *);
 static SGRHeroMotionAttachFn heroMotionAttach(void) {
     static SGRHeroMotionAttachFn fn;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ fn = (SGRHeroMotionAttachFn)dlsym(RTLD_DEFAULT, "SGRPlaylistHeroMotionAttach"); });
+    return fn;
+}
+static SGRHeroMotionContextFn heroMotionContext(void) {
+    static SGRHeroMotionContextFn fn;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ fn = (SGRHeroMotionContextFn)dlsym(RTLD_DEFAULT, "SGRPlaylistHeroMotionContext"); });
     return fn;
 }
 static SGRHeroMotionViewFn heroMotionLayout(void) {
@@ -80,6 +87,12 @@ static SGRHeroMotionViewFn heroMotionDetach(void) {
     static SGRHeroMotionViewFn fn;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ fn = (SGRHeroMotionViewFn)dlsym(RTLD_DEFAULT, "SGRPlaylistHeroMotionDetach"); });
+    return fn;
+}
+static SGRHeroMotionLayerFn heroMotionLayer(void) {
+    static SGRHeroMotionLayerFn fn;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ fn = (SGRHeroMotionLayerFn)dlsym(RTLD_DEFAULT, "SGRPlaylistHeroMotionLayer"); });
     return fn;
 }
 
@@ -136,13 +149,21 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
 // with a pull, so the veil adds no zoom. Over Spotify's own square (squareOnly) it blurs and dims that square's
 // picture, and moves nothing: the square is placed by Spotify, which sets its frames itself.
 @property (nonatomic, readonly) SGRHeroVeil *veil;
+- (NSArray<CALayer *> *)sgr_motionArt;
+- (void)sgr_setMotionPoster:(UIImage *)poster;
+- (void)sgr_clearMotionPoster;
 @end
+
+void SGRPlaylistHeroSetMotionPoster(UIView *hero, UIImage *poster);
+void SGRPlaylistHeroClearMotionPoster(UIView *hero);
 
 @implementation SGRPlaylistHero {
     CAGradientLayer *_scrim, *_dissolve;   // the dissolve is the layer's mask
     __weak UIImageView *_cover;
     UIView *_surface;
     UITapGestureRecognizer *_tap;
+    UIImage *_playlistImage;
+    BOOL _motionPosterShown;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -174,7 +195,7 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
     self.layer.mask = _dissolve;
     if (SGRHeroScrollVeilOn()) {
         _veil = [[SGRHeroVeil alloc] initWithHero:self];
-        _veil.art = @[_picture.layer];
+        _veil.art = [self sgr_motionArt];
         _veil.stretchesItself = YES;
         // The page's color is read off the main thread, so it can land after the last layout pass of the page.
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sgr_fieldColorDidChange)
@@ -223,10 +244,31 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
     // Keep the invisible hero accessible and its layout's cover tap alive over Spotify's square.
     _picture.hidden = squareOnly;
     _scrim.hidden = squareOnly;
-    _veil.art = squareOnly ? @[] : @[_picture.layer];
+    _veil.art = squareOnly ? @[] : [self sgr_motionArt];
     _veil.surface = squareOnly ? _cover : _surface;
     SGRHeroMotionViewFn layoutMotion = heroMotionLayout();
     if (layoutMotion) layoutMotion(self);
+}
+
+- (NSArray<CALayer *> *)sgr_motionArt {
+    SGRHeroMotionLayerFn getLayer = heroMotionLayer();
+    CALayer *motion = getLayer ? getLayer(self) : nil;
+    return motion ? @[_picture.layer, motion] : @[_picture.layer];
+}
+
+- (void)sgr_setMotionPoster:(UIImage *)poster {
+    if (!poster) return;
+    if (!_motionPosterShown) _playlistImage = _picture.image ?: _playlistImage;
+    _motionPosterShown = YES;
+    _picture.image = poster;
+    SGRPlaylistSetArtwork(self, poster);
+}
+
+- (void)sgr_clearMotionPoster {
+    if (!_motionPosterShown) return;
+    _motionPosterShown = NO;
+    _picture.image = _playlistImage;
+    if (_playlistImage) SGRPlaylistSetArtwork(self, _playlistImage);
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
@@ -264,6 +306,8 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
     [_veil artWillLayOut];
     _surface.frame = bounds;
     _picture.frame = _surface.bounds;
+    SGRHeroMotionViewFn layoutMotion = heroMotionLayout();
+    if (layoutMotion) layoutMotion(self);
     _scrim.frame = CGRectMake(0, 0, bounds.size.width, MIN(kTopScrim, bounds.size.height));
     CGFloat height = MAX(1, bounds.size.height), fade = round(height * kDissolve);
     _dissolve.frame = bounds;
@@ -272,8 +316,6 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
     _scrim.hidden = _squareOnly || !CGRectIsEmpty(_besideFrame);
     [_veil artDidLayOut];
     [CATransaction commit];
-    SGRHeroMotionViewFn layoutMotion = heroMotionLayout();
-    if (layoutMotion) layoutMotion(self);
 }
 
 - (void)followCover:(UIImageView *)source {
@@ -295,11 +337,12 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
 // watch, and not one of the header's passes, is what filled the hero.
 - (void)takeCover:(UIImageView *)source late:(BOOL)late {
     UIImage *image = source.image;
-    if (!image || source.bounds.size.width < kMinHero || _picture.image == image) return;
+    if (!image || source.bounds.size.width < kMinHero || _playlistImage == image) return;
 
-    _picture.image = image;
+    _playlistImage = image;
+    if (!_motionPosterShown) _picture.image = image;
     // The page's field takes its color from the same picture.
-    SGRPlaylistSetArtwork(self, image);
+    if (!_motionPosterShown) SGRPlaylistSetArtwork(self, image);
     static BOOL logged;
     if (late && !logged) {
         logged = YES;
@@ -308,6 +351,14 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
 }
 
 @end
+
+void SGRPlaylistHeroSetMotionPoster(UIView *hero, UIImage *poster) {
+    [(SGRPlaylistHero *)hero sgr_setMotionPoster:poster];
+}
+
+void SGRPlaylistHeroClearMotionPoster(UIView *hero) {
+    [(SGRPlaylistHero *)hero sgr_clearMotionPoster];
+}
 
 // Card hands rendering back to Spotify's square when beside mode ends. Keep every property
 // SGRConcealView changes, including a mask Spotify may already own, for that handoff.
@@ -434,7 +485,8 @@ static void rememberBesideCover(UIView *layout, UIView *cover, BOOL beside) {
 // The hero sits in the plane Spotify's color wash is drawn on, which slides away as the header collapses, so
 // Core Animation carries it and its frame is only measured at rest: reading the header per frame flickers.
 // Pulled down past the top the plane grows and the hero stretches with it, bottom kept in place.
-static void applyHero(UIView *layout, UIView *cover, UIView *plane, UIView *block, CGFloat reach, CGFloat stretch, CGRect beside) {
+static void applyHero(UIView *layout, UIView *cover, UIView *plane, UIView *block, CGFloat reach, CGFloat stretch,
+                      CGRect beside, NSString *playlistContext) {
     if (!plane || !block) return;
     SGRPlaylistHero *hero = objc_getAssociatedObject(plane, &kHeroKey);
     if (!hero) {
@@ -469,6 +521,8 @@ static void applyHero(UIView *layout, UIView *cover, UIView *plane, UIView *bloc
     [hero followCover:SGRHeaderArtworkIn(cover)];
     [hero openFrom:layout];
     hero.veil.color = SGRPlaylistFieldColor(layout);
+    SGRHeroMotionContextFn setContext = heroMotionContext();
+    if (setContext) setContext(hero, playlistContext);
     // Full bleed covers off: Spotify's own square stays above the block, shrinking as the header collapses, and the
     // hero only reads the picture for the field. A mix's picture is full bleed in Spotify's own layout, so it stays.
     hero.squareOnly = squareOnly;
@@ -962,7 +1016,11 @@ static void applyHeader(UIView *layout) {
     rememberBesideCover(layout, cover, !CGRectIsEmpty(beside));
     clipBesideLayout(layout, info.sgr_coverBeside);
     CGFloat reach = rest - SGRHeaderInfoBottom - [info contentHeightForWidth:headerRoot.bounds.size.width] + SGRHeaderInfoTitleRise;
-    if (cover) applyHero(layout, cover, plane, block, reach, stretch, beside);
+    if (cover) {
+        NSString *context = playlistURI(page, headerRoot, viewModelOf(headerVC),
+            SGRFindByIdentifier(block, @"Components.UI.ContextMenuButton*", &kMoreKey));
+        applyHero(layout, cover, plane, block, reach, stretch, beside, context);
+    }
     // Liked Songs has no cover at all, so there is nothing for its page to wait for once it has its title.
     else if (info.window && modelString(viewModelOf(headerVC), @"playlistName")) SGRPlaylistShowPage(layout);
 

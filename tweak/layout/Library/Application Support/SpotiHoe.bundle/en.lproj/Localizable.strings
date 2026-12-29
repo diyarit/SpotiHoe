@@ -3536,7 +3536,7 @@
 "settings.player_title_color.row_subtitle" = "Solid color or moving finish for the Now Playing title";
 "settings.player_title_color.title" = "Player title color";
 
-"settings.playlist.animated_cover.subtitle" = "Use the playing track's Canvas or animated artwork in the playlist header";
+"settings.playlist.animated_cover.subtitle" = "Temporarily replace the cover with the playing playlist track's Canvas or animated artwork";
 "settings.playlist.animated_cover.title" = "Animated playlist cover";
 "settings.playlist.artwork_background.title" = "Artwork background";
 "settings.playlist.cover.header" = "Cover";
