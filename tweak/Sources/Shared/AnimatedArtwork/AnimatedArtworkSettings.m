@@ -231,8 +231,12 @@ NSArray<SGModSection *> *SGLockScreenMotionSections(void) {
         NSArray<SGModRow *> *background = SGLyricsBackgroundRows(@"spotihoe.lockscreen.background");
         background.firstObject.subtitle = SGL(@"settings.background.mode.subtitle", @"Used for lyrics when moving artwork is unavailable or the selected layout uses the album background.");
         NSArray<SGModRow *> *lyricsStyleRows = [lyricsRows arrayByAddingObjectsFromArray:background];
-        for (SGModRow *row in lyricsStyleRows)
-            row.visible = ^BOOL { return [SGLockScreenStarViewOrder() containsObject:kStarLyrics]; };
+        for (SGModRow *row in lyricsStyleRows) {
+            BOOL (^prev)(void) = row.visible;
+            row.visible = ^BOOL {
+                return [SGLockScreenStarViewOrder() containsObject:kStarLyrics] && (!prev || prev());
+            };
+        }
         NSMutableArray<SGModSection *> *sections = [@[
             SGSection(SGL(@"settings.lockscreen.artwork.section", @"Styles"), @[SGLockScreenStarViewsRow(), star]),
             SGSection(SGL(@"settings.lockscreen.artwork.canvas.section", @"Canvas"), @[sources]),

@@ -364,7 +364,15 @@ static void lockScreenStyleVisibilityChecks(void) {
         for (SGModSection *candidate in sections)
             if ([candidate.title isEqual:styleTitles[index]]) section = candidate;
         HARNESS_CHECK(section != nil);
-        for (SGModRow *row in section.rows) HARNESS_CHECK(row.visible && row.visible());
+        if (index == 1) {
+            HARNESS_CHECK(section.rows.count >= 6);
+            for (NSUInteger rowIndex = 0; rowIndex < 6; rowIndex++) {
+                SGModRow *row = section.rows[rowIndex];
+                HARNESS_CHECK(row.visible && row.visible());
+            }
+        } else {
+            for (SGModRow *row in section.rows) HARNESS_CHECK(row.visible && row.visible());
+        }
     }
 
     if (savedOrder) [defaults setObject:savedOrder forKey:SGKeyLockScreenArtworkOrder];
