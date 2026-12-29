@@ -183,28 +183,16 @@
 "concerts.upcoming" = "Upcoming Concerts";
 
 "dashboard.brand.name" = "SpotiHoe";
-"dashboard.brand.subtitle" = "Mod settings · %@";
-
-"dashboard.chip.ios" = "iOS %@";
-"dashboard.chip.spotify" = "Spotify %@";
-
-"dashboard.hero.subtitle" = "Every tweak in one place. Toggle a favourite below or jump straight to a page.";
-"dashboard.hero.title" = "Make Spotify yours.";
-
-"dashboard.look.a11y" = "Look: %@";
-"dashboard.look.hint" = "Double tap to switch between the Redesigned and Native looks.";
-"dashboard.look.native" = "Native";
-"dashboard.look.redesigned" = "Redesigned";
 
 "dashboard.quick.ads" = "Hide ads";
-"dashboard.quick.haptics" = "Control haptics";
+"dashboard.quick.premium" = "Spoof Premium";
 "dashboard.quick.telemetry" = "Block telemetry";
 "dashboard.quick.upsells" = "Hide upsells";
 
 "dashboard.quick_access" = "Quick access";
 
-"dashboard.stat.pages" = "Pages";
-"dashboard.stat.switches" = "Switches on";
+"dashboard.stat.ios" = "iOS";
+"dashboard.stat.spotify" = "Spotify";
 "dashboard.stat.version" = "Version";
 
 "dj.change_failed" = "Couldn't change DJ set";

@@ -19,6 +19,7 @@
 // What a switch turning Spoof Premium on is told first.
 NSString *SGFakePremiumWarningText(void);
 #define SGFakePremiumWarning SGFakePremiumWarningText()
+void SGPrivacySettingChanged(NSString *key, BOOL on);
 
 // The value the ads or upsells switch forces a flag to while it is on, or nil. Flags.x asks, and the row for
 // it locks.

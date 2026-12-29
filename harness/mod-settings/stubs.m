@@ -89,6 +89,7 @@ void SGShareDiagnostics(UIViewController *presenter) {}
 void SGAutoMixApply(BOOL on) {}
 void SGLosslessLowerQuality(BOOL lower) {}
 void SGAudioQualitySettingChanged(void) {}
+void SGPrivacySettingChanged(NSString *key, BOOL on) {}
 BOOL SGGeminiForgetKey(void) { return YES; }
 BOOL SGClaudeForgetKey(void) { return YES; }
 NSURL *SGHarnessStorageURI;
