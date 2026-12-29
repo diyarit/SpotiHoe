@@ -39,6 +39,6 @@ SGKaraokeLine *SGLyricsShownLine(NSString *track, NSArray<SGKaraokeLine *> *line
 // The choice above as a short tag, "" while no pronunciation shows: what those readers draw of every line changes with
 // it. Any thread.
 NSString *SGLyricsShownLineTag(void);
-// Moving artwork with lyrics: the moving artwork clip found for the track `uri`, a local file, which
-// LyricsArtwork.x draws the lines over while that track plays. Main queue.
+// The Lyrics style's moving artwork clip for track `uri`, if available, which LyricsArtwork.x draws
+// the lines over while that track plays. Main queue.
 void SGLyricsArtworkSetMotion(NSString *uri, NSURL *file);
