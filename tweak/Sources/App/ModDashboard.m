@@ -87,12 +87,9 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 #pragma mark - hero card
 
 @interface SGModDashboardHeroView : UIView
-- (instancetype)initWithLookRow:(SGModRow *)lookRow allPages:(NSArray<SGModRow *> *(^)(void))allPages;
 @end
 
 @implementation SGModDashboardHeroView {
-    SGModRow *_lookRow;
-    NSArray<SGModRow *> *(^_allPages)(void);
     NSArray<NSDictionary *> *_quick;
     UIView *_card;
     CAGradientLayer *_wash;
@@ -102,10 +99,8 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     NSArray<UIButton *> *_quickButtons;
 }
 
-- (instancetype)initWithLookRow:(SGModRow *)lookRow allPages:(NSArray<SGModRow *> *(^)(void))allPages {
+- (instancetype)init {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    _lookRow = lookRow;
-    _allPages = [allPages copy];
     _quick = dashQuickSwitches();
     self.backgroundColor = SGPageBackground();
     _card = dashCardView();
@@ -442,7 +437,7 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 NSArray<SGModRow *> *SGModDashboardRows(NSArray<SGModRow *> *cards, SGModRow *lookRow, NSArray<SGModRow *> *(^allPages)(void), void (^openPage)(UIViewController *)) {
     NSMutableArray<SGModRow *> *rows = [NSMutableArray array];
     SGModRow *hero = [SGModRow new];
-    hero.customView = [[SGModDashboardHeroView alloc] initWithLookRow:lookRow allPages:allPages];
+    hero.customView = [[SGModDashboardHeroView alloc] init];
     [rows addObject:hero];
     SGModRow *heading = [SGModRow new];
     heading.customView = [[SGModDashboardHeadingView alloc] initWithFrame:CGRectZero];
