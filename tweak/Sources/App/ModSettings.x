@@ -327,11 +327,12 @@ static UIViewController *modSettingsPage(void) {
         namedFor(@"lockscreen"), SGL(@"settings.search.lock_screen.keywords", @"lock screen wallpaper moving artwork lyrics widget"));
     lock.value = ^NSString *{
         switch (SGLockScreenArtwork()) {
-            case SGLockArtworkMotion: return SGL(@"settings.lockscreen.artwork.choice.moving", @"Moving artwork");
-            case SGLockArtworkEverySong: return SGL(@"settings.lockscreen.artwork.choice.every_song", @"Every song");
-            case SGLockArtworkMotionLyrics: return SGL(@"settings.lockscreen.artwork.choice.moving_with_lyrics", @"Moving artwork with lyrics");
-            case SGLockArtworkLyrics: return SGL(@"settings.main.lyrics.title", @"Lyrics");
-            default: return SGFlag(SGKeyLockScreenLyrics, NO) ? SGL(@"settings.main.lyrics.title", @"Lyrics") : onOff(NO);
+            case SGLockArtworkMotion: return SGL(@"settings.lockscreen.artwork.choice.canvas", @"Canvas");
+            case SGLockArtworkEverySong: return SGL(@"settings.lockscreen.artwork.choice.every_song", @"Colourful");
+            case SGLockArtworkFill: return SGL(@"settings.lockscreen.artwork.choice.fill", @"Fill");
+            case SGLockArtworkLyrics:
+            case SGLockArtworkMotionLyrics: return SGL(@"settings.lockscreen.artwork.choice.lyrics", @"Lyrics");
+            default: return SGL(@"settings.lockscreen.artwork.choice.default", @"Default");
         }
     };
     NSMutableArray *outside = [NSMutableArray arrayWithObject:lock];

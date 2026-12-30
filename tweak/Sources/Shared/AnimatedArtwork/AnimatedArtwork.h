@@ -8,30 +8,39 @@
 // Moving artwork switch, whose key is moved onto it once: on is Moving artwork, off is Off.
 #define SGKeyLockScreenArtwork @"spotihoe.lockscreen.artwork"
 #define SGKeyLockScreenMotion @"spotihoe.lockscreen.motion"
+#define SGKeyLockScreenArtworkOrder @"spotihoe.lockscreen.artwork.order"
 typedef NS_ENUM(NSInteger, SGLockArtwork) {
     SGLockArtworkOff = 0,
-    SGLockArtworkMotion,   // the Canvas, else Apple Music's animated cover (LockScreenMotion.x)
-    SGLockArtworkLyrics,   // a clip per line of lyrics (Shared/LockScreenLyrics/LyricsArtwork.x)
-    SGLockArtworkEverySong,   // Moving artwork, else the cover over a moving blur of it (LockScreenMotion.x)
-    // The lyrics over the moving artwork, else Lyrics: LockScreenMotion.x finds the clip, LyricsArtwork.x
-    // draws the lines over it.
-    SGLockArtworkMotionLyrics,
+    SGLockArtworkMotion,   // Canvas or Apple Music's animated cover
+    SGLockArtworkLyrics,   // Lyrics over moving artwork when available, otherwise the selected background
+    SGLockArtworkEverySong,   // Colourful: the cover over its own animated, blurred colour field
+    SGLockArtworkMotionLyrics, // Legacy value; read as SGLockArtworkLyrics
+    SGLockArtworkFill,     // The cover fading into progressively blurred artwork
 };
 // Off below iOS 26, which has no animated artwork on the lock screen.
 SGLockArtwork SGLockScreenArtwork(void);
+SGLockArtwork SGLockScreenEffectiveArtwork(void);
+void SGLockScreenSetEffectiveArtwork(SGLockArtwork artwork);
+SGLockArtwork SGLockScreenSkipUnavailableMotion(void);
+#define SGNotificationLockScreenEffectiveArtworkChanged @"spotihoe.lockscreen.effectiveArtworkChanged"
+NSArray<NSString *> *SGLockScreenStarViewOrder(void);
+NSString *SGLockScreenStarViewName(NSString *view);
+void SGLockScreenStarEnsureView(void);
+void SGLockScreenStarAdvanceView(void);
+BOOL SGLockScreenStarOn(void);
 #if SG_CLOVER
 extern NSNotificationName const SGLockArtworkOverrideChanged;
 BOOL SGShaderPortLockOverride(void);
 void SGShaderPortSetLockOverride(BOOL active);
 #endif
-// Under Moving artwork with lyrics, LyricsArtwork.x says whether the playing track has no synced lines (YES), so
-// LockScreenMotion.x shows its moving artwork plain, as Moving artwork does, or has them (NO), so it takes it off
-// for the lyrics' clips. Main queue.
+// Under Lyrics, LyricsArtwork.x says whether the playing track has no synced lines (YES), so LockScreenMotion.x
+// shows its moving artwork plain when available, or takes it off for the lyric clips. Main queue.
 void SGLockMotionShowPlain(BOOL plain);
 // Records recent lock-screen animated artwork demand (from LockScreenMotion or LyricsArtwork)
 // so speculative next-track motion prefetch only runs when the lock screen is actively asking.
 void SGLockMotionNoteDemand(void);
 @class MPMediaItemArtwork;
+@class SGModSection;
 MPMediaItemArtwork *SGLockMotionStillForInfo(NSDictionary *info) API_AVAILABLE(ios(26.0));
 static inline BOOL SGLockArtworkShowsLyrics(SGLockArtwork artwork) {
     return artwork == SGLockArtworkLyrics || artwork == SGLockArtworkMotionLyrics;
@@ -49,6 +58,7 @@ static inline BOOL SGLockArtworkShowsLyrics(SGLockArtwork artwork) {
 // one), shows smaller under the line. Read on each tick, so a change applies at once.
 #define SGKeyLockScreenTranslation @"spotihoe.lockscreen.translation"
 #define SGKeyLockScreenKeepWidgetCover @"spotihoe.lockscreen.keepWidgetCover"
+#define SGKeyLockScreenCoverArtworkScale @"spotihoe.lockscreen.coverArtworkScale"
 // Off until switched on: the lock screen widget's star switches the choice between a choice with lyrics and
 // one without (LockScreenStar.x), and takes the place of Spotify's like and dislike buttons. StarBack is the
 // choice the star left, to go back to.
@@ -193,8 +203,10 @@ void SGMotionOpeningPoster(NSURL *file, void (^done)(UIImage *poster));
 
 // Settings: what the lock screen shows and the lyrics' style; below iOS 26 the one row
 // SGLockScreenArtworkNeedsRow, which says the setting needs iOS 26 and, tapped, why.
+NSArray<SGModSection *> *SGLockScreenMotionSections(void);
 NSArray *SGLockScreenMotionRows(void);
 SGModRow *SGLockScreenArtworkNeedsRow(void);
+CGFloat SGLockScreenCoverArtworkScale(void);
 // Mod > Storage: downloaded covers and artist photos, cleared only after confirmation.
 SGModRow *SGArtworkCacheRow(void);
 

@@ -10,6 +10,14 @@ NSString *SGFakePremiumWarningText(void) {
     return SGL(@"settings.privacy.spoof_premium.warning", @"This is the part of EeveeSpotify Spotify's takedown went after, and it has not been tested here. It can end in a forced logout or worse for the account. A Premium account gains nothing from it.");
 }
 
+void SGPrivacySettingChanged(NSString *key, BOOL on) {
+    if ([key isEqualToString:SGKeyFakePremium]) {
+        SGOfferRestart(on ? [SGFakePremiumWarning stringByAppendingFormat:@"\n\n%@", SGRestartNote] : SGRestartNote);
+    } else if ([key isEqualToString:SGKeyHideAds] || [key isEqualToString:SGKeyHideUpsells]) {
+        SGOfferRestart(SGRestartNote);
+    }
+}
+
 // Every switch here forces a flag Spotify ships on to off, so the titles name the blocking: on stops
 // the thing, off is Spotify's own value. Hide ads and Hide upsells already force the first two
 // sections off, which locks those rows.
@@ -92,14 +100,12 @@ UIViewController *SGAdsSettingsPage(void) {
     // These three are read once at launch: offer the restart right where they are switched instead of
     // leaving the change silently waiting for the next launch. Spoof Premium keeps its warning in the alert.
     SGModRow *fakePremium = SGOptionRow(SGL(@"settings.privacy.spoof_premium.title", @"Spoof Premium"), nil, SGKeyFakePremium);
-    fakePremium.changed = ^(BOOL on) {
-        SGOfferRestart(on ? [SGFakePremiumWarning stringByAppendingFormat:@"\n\n%@", SGRestartNote] : SGRestartNote);
-    };
+    fakePremium.changed = ^(BOOL on) { SGPrivacySettingChanged(SGKeyFakePremium, on); };
 
     SGModRow *hideAds = SGOptionRow(SGL(@"settings.privacy.hide_ads.title", @"Hide ads"), nil, SGKeyHideAds);
-    hideAds.changed = ^(BOOL on) { SGOfferRestart(SGRestartNote); };
+    hideAds.changed = ^(BOOL on) { SGPrivacySettingChanged(SGKeyHideAds, on); };
     SGModRow *hideUpsells = SGOptionRow(SGL(@"settings.privacy.hide_upsells.title", @"Hide upsells"), nil, SGKeyHideUpsells);
-    hideUpsells.changed = ^(BOOL on) { SGOfferRestart(SGRestartNote); };
+    hideUpsells.changed = ^(BOOL on) { SGPrivacySettingChanged(SGKeyHideUpsells, on); };
     NSMutableArray<SGModRow *> *ads = [NSMutableArray arrayWithObjects:
         SGWithSymbol(hideAds, @"speaker.slash"),
         SGWithSymbol(hideUpsells, @"hand.raised"), nil];

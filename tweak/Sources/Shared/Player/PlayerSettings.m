@@ -55,8 +55,10 @@ UIViewController *SGLockScreenWidgetPage(void) {
     SGModRow *line = SGChoiceRow(SGL(@"settings.player.lyrics_line.title", @"Lyrics line"), SGL(@"settings.player.lyrics_line.subtitle", @"A line without a translation shows the original"),
                                  SGKeyLockScreenLyricsLine, @[SGL(@"settings.player.lyrics_line.choice.original", @"Original"), SGL(@"settings.player.lyrics_line.choice.translation", @"Translation")], SGLockScreenLyricsLineOriginal);
     line.visible = ^BOOL { return SGFlag(SGKeyLockScreenLyrics, NO); };
-    return [[SGModPage alloc] initWithTitle:SGL(@"settings.player.lockscreen.title", @"Lock screen") intro:SGRestartNote sections:@[
+    NSMutableArray<SGModSection *> *sections = [@[
         SGSection(SGL(@"settings.player.widget.header", @"Widget"), @[SGLockScreenLyricsRow(), line, likes]),
-        SGSection(SGL(@"settings.player.artwork.header", @"Artwork"), SGLockScreenMotionRows()),
-    ] footer:nil];
+    ] mutableCopy];
+    [sections addObjectsFromArray:SGLockScreenMotionSections()];
+    return [[SGModPage alloc] initWithTitle:SGL(@"settings.player.lockscreen.title", @"Lock screen")
+                                      intro:SGRestartNote sections:sections footer:nil];
 }

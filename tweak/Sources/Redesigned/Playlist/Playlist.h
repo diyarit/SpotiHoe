@@ -33,7 +33,7 @@
 #define SGRKeyPlaylistHideRecommendations @"spotihoe.redesign.playlist.hide.recommendations"
 // PlaylistMenu.x: Sort and Mix on the ⋯ sheet.
 #define SGRKeyPlaylistMenuSortMix @"spotihoe.redesign.playlist.menuSortMix"
-// PlaylistHeader.x: use the playing track's Canvas or animated artwork in the playlist header, on until switched off.
+// PlaylistHeader.x: off until switched on; temporarily replace the cover with the playing playlist track's animation.
 #define SGRKeyPlaylistAnimatedCover @"spotihoe.redesign.playlist.animatedCover"
 #define SGRPlaylistMotionDidChangeNotification @"spotihoe.redesign.playlist.animatedCover.didChange"
 // Chroma 1.3.0's Liked Songs page: the background behind Liked Songs, Off or one of four blue shades.
