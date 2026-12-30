@@ -14,7 +14,7 @@ static const CGFloat kSway = 0.35, kDrift = 0.06;
 static const CGFloat kBlurSide = 128, kBlurRadius = 10, kSaturation = 1.5, kBrightness = -0.08, kFieldScale = 0.125;
 static const CGFloat kShadeFrom = 0.55, kShadeAlpha = 0.45;
 static const CGFloat kCoverY = 0.45, kCoverRadius = 0.035, kShadowBlur = 0.08;
-static const int32_t kLoopSeconds = 8, kFPS = 24;
+static const int32_t kLoopSeconds = 8, kFPS = 15;
 enum { kCopies = sizeof(kCopy) / sizeof(kCopy[0]) };
 
 typedef struct {
@@ -28,13 +28,18 @@ CGSize SGFluidClipSize(CGFloat pixels) {
     return SGLyricsClipSize(MIN(pixels, SGFluidClipMaxWidthPixels));
 }
 
+static CGColorSpaceRef sRGBSpace(void) {
+    static CGColorSpaceRef space;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); });
+    return space;
+}
+
 static CGContextRef newContext(CGSize size, void *data, size_t bytesPerRow) {
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGColorSpaceRef space = sRGBSpace();
     if (!space) return NULL;
-    CGContextRef context = CGBitmapContextCreate(data, (size_t)size.width, (size_t)size.height, 8, bytesPerRow, space,
-                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGColorSpaceRelease(space);
-    return context;
+    return CGBitmapContextCreate(data, (size_t)size.width, (size_t)size.height, 8, bytesPerRow, space,
+                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
 }
 
 static CGImageRef newBlurred(CGImageRef cover) {
@@ -190,8 +195,10 @@ BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, 
         freeParts(parts);
         return NO;
     }
+    NSProcessInfo *process = NSProcessInfo.processInfo;
+    BOOL constrained = process.thermalState >= NSProcessInfoThermalStateSerious || process.lowPowerModeEnabled;
     int32_t width = (int32_t)round(size.width), height = (int32_t)round(size.height);
-    int32_t frames = kLoopSeconds * kFPS;
+    int32_t frames = constrained ? 1 : kLoopSeconds * kFPS;
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264,
         AVVideoWidthKey: @(width),
@@ -217,7 +224,7 @@ BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, 
     }
     [writer startSessionAtSourceTime:kCMTimeZero];
     BOOL ok = adaptor.pixelBufferPool != NULL && (!current || current());
-    for (int32_t index = 0; index < frames && ok; index++) {
+    for (int32_t index = 0; index < frames && ok; index++) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting && (!current || current()))
             [NSThread sleepForTimeInterval:0.002];
         CVPixelBufferRef buffer = NULL;

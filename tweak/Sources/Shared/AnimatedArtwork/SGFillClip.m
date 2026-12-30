@@ -96,28 +96,30 @@ BOOL SGFillClipWriteFrame(NSURL *file, CGImageRef frame, CGSize size, BOOL (^cur
     }
     [writer startSessionAtSourceTime:kCMTimeZero];
 
+    // Static fill cover: one H.264 frame held for kFillSeconds (matches SGLyricsClip's still clips).
     BOOL ok = adaptor.pixelBufferPool != NULL && (!current || current());
-    for (int32_t index = 0; index < kFillSeconds * kFillFPS && ok; index++) {
+    if (ok) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting && (!current || current()))
             [NSThread sleepForTimeInterval:0.002];
         CVPixelBufferRef buffer = NULL;
         ok = writer.status == AVAssetWriterStatusWriting && (!current || current())
             && CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) == kCVReturnSuccess;
-        if (!ok) break;
-        CVPixelBufferLockBaseAddress(buffer, 0);
-        CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)width, (size_t)height,
-            8, CVPixelBufferGetBytesPerRow(buffer), colorSpace,
-            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-        CGColorSpaceRelease(colorSpace);
-        ok = context != NULL;
-        if (context) {
-            CGContextDrawImage(context, CGRectMake(0, 0, width, height), frame);
-            CGContextRelease(context);
+        if (ok) {
+            CVPixelBufferLockBaseAddress(buffer, 0);
+            CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)width, (size_t)height,
+                8, CVPixelBufferGetBytesPerRow(buffer), colorSpace,
+                kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+            CGColorSpaceRelease(colorSpace);
+            ok = context != NULL;
+            if (context) {
+                CGContextDrawImage(context, CGRectMake(0, 0, width, height), frame);
+                CGContextRelease(context);
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, 0);
+            if (ok) ok = [adaptor appendPixelBuffer:buffer withPresentationTime:kCMTimeZero];
+            CVPixelBufferRelease(buffer);
         }
-        CVPixelBufferUnlockBaseAddress(buffer, 0);
-        if (ok) ok = [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(index, kFillFPS)];
-        CVPixelBufferRelease(buffer);
     }
     if (!ok) {
         [writer cancelWriting];

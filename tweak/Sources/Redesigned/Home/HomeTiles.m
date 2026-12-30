@@ -26,7 +26,7 @@ const CGFloat SGRHomeOriginalTileRadius = 18;
 // as the reference's pills are (brightness 178 over a fill of 65 in the first pixel row, none at the sides).
 static const CGFloat kRimAlpha = 0.5, kRimSideShare = 0.3;
 
-static char kSurfaceKey, kImageKey, kShownKey, kTitleKey, kMineKey, kPlayingKey, kRimKey, kOwnershipKey;
+static char kSurfaceKey, kImageKey, kShownKey, kTitleKey, kMineKey, kPlayingKey, kRimKey, kSheenKey, kOwnershipKey;
 static void rim(UIView *surface);
 // The tile's trailing padding, after the title or the playing indicator.
 static const CGFloat kTrailing = 12;
@@ -96,20 +96,25 @@ static UIView *surfaceIn(UIView *tile, UIView *fill) {
     if (originalGlass()) {
         CALayer *layer = surface.layer;
         CGFloat radius = MIN(SGRHomeOriginalTileRadius, tile.bounds.size.height / 2);
-        if (layer.cornerRadius != radius) layer.cornerRadius = radius;
-        if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
-        layer.masksToBounds = YES;
-        layer.borderWidth = 1;
-        layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
-        CAGradientLayer *sheen = nil;
-        for (CALayer *sub in layer.sublayers) if ([sub isKindOfClass:CAGradientLayer.class]) sheen = (CAGradientLayer *)sub;
+        CAGradientLayer *sheen = objc_getAssociatedObject(surface, &kSheenKey);
         if (!sheen) {
             sheen = [CAGradientLayer layer];
             sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.20].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.02].CGColor,
                              (id)[UIColor colorWithWhite:0 alpha:0.18].CGColor];
             [layer addSublayer:sheen];
+            objc_setAssociatedObject(surface, &kSheenKey, sheen, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (layer.cornerRadius != radius) layer.cornerRadius = radius;
+        if (layer.cornerCurve != kCACornerCurveContinuous) layer.cornerCurve = kCACornerCurveContinuous;
+        if (!layer.masksToBounds) layer.masksToBounds = YES;
+        if (layer.borderWidth != 1) {
+            layer.borderWidth = 1;
+            layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
         }
         if (!CGRectEqualToRect(sheen.frame, surface.bounds)) sheen.frame = surface.bounds;
+        [CATransaction commit];
     } else if (SGRHomeShortcutGlass()) {
         rim(surface);
     }
