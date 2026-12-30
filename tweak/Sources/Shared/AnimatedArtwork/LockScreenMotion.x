@@ -150,7 +150,7 @@ API_AVAILABLE(ios(26.0))
 static void advanceAfterMissingMotion(void);
 
 void SGLockMotionNoteDemand(void) {
-    if (!motionOn(atomic_load(&sg_choice))) return;
+    if (!presentationOn(atomic_load(&sg_choice))) return;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     CFAbsoluteTime previous = atomic_exchange(&sg_demandAt, now);
     if (previous <= 0 || now - previous > kMotionDemandWindow) {
@@ -709,7 +709,7 @@ static void startLockMotion(void) {
             atomic_store(&sg_configuredChoice, nextChoice);
             applyChoice(nextChoice);
             SGLockScreenSetEffectiveArtwork(nextChoice);
-            if (!motionOn(nextChoice)) {
+            if (!presentationOn(nextChoice)) {
                 cancelPresentation(NO);
                 SGNowPlayingSetExtras(@"motion", nil, nil);
             } else if (sameTrack && changedChoice) {
@@ -756,7 +756,7 @@ static void startLockMotion(void) {
                 advanceAfterMissingMotion();
                 return NO;
             }
-            if (!motionOn(sg_choice)) atomic_store(&sg_demandAt, 0);
+            if (!presentationOn(sg_choice)) atomic_store(&sg_demandAt, 0);
             return motionOn(sg_choice) && motionPowerAllowed();
         } found:^(NSString *uri, NSURL *file) {
             // Under the lyrics instead, and never as this file's extra too: both would fill the same 3:4 key.

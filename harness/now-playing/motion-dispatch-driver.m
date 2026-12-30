@@ -2,6 +2,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <stdatomic.h>
 #import "Shared/LyricsBackground/LyricsBackground.h"
+#import "Shared/AnimatedArtwork/SGFluidClip.h"
 
 CFAbsoluteTime harnessMotionNow;
 static CFAbsoluteTime motionNow(void) { return harnessMotionNow ?: CFAbsoluteTimeGetCurrent(); }
@@ -19,7 +20,12 @@ static CGImageRef countedMotionBackdrop(CGImageRef cover, CGSize size, SGLyricsB
     }
     return SGLyricsBackgroundCreate(cover, size, style);
 }
+static CGImageRef countedFluidFrame(CGImageRef cover, CGSize size, CGFloat coverScale) {
+    (void)coverScale;
+    return countedMotionBackdrop(cover, size, (SGLyricsBackgroundStyle){0});
+}
 #define SGLyricsBackgroundCreate countedMotionBackdrop
+#define SGFluidClipFrameWithCoverScale countedFluidFrame
 
 #import "art-dispatch.h"
 #include "LockScreenMotion.m"
