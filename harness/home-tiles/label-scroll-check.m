@@ -10,10 +10,11 @@ static BOOL minimized;
 BOOL SGRedesignedUI(void) { return YES; }
 BOOL SGRHomeLook(void) { return YES; }
 BOOL SGRHomeShortcutGlass(void) { return YES; }
+BOOL SGRHomeOriginalGlass(void) { return NO; }
 void SGRequireClasses(NSArray *names) {}
 CFTimeInterval SGRHomeProbeBegin(void) { return 0; }
 void SGRHomeProbeEnd(SGRHomeProbe probe, CFTimeInterval began) { if (probe == SGRHomeProbeLabels) labels++; }
-const CGFloat SGRRadiusCover = 8, SGRRadiusCard = 16, SGRHomeTileRadius = 8;
+const CGFloat SGRRadiusCover = 8, SGRRadiusCard = 16, SGRHomeTileRadius = 8, SGRHomeOriginalTileRadius = 18;
 UIView *SGRFindByIdentifier(UIView *root, NSString *identifier, const void *key) { return nil; }
 void SGRSuppress(UIView *view) {}
 void SGRObserveVisibilityForKey(UIView *view, const void *key, dispatch_block_t changed) {}

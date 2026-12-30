@@ -221,7 +221,7 @@ SGLockArtwork SGLockScreenArtwork(void) {
         }
         return SGLockArtworkOff; // this writer's sample before the main-queue enable
     }
-    return choice;
+    return choice == SGLockArtworkMotionLyrics ? SGLockArtworkLyrics : choice;
 }
 CGFloat SGMotionPixels(void) { return 32; }
 NSString *SGURIString(id uri) { return [uri isKindOfClass:NSString.class] ? uri : [uri absoluteString]; }
@@ -430,8 +430,26 @@ BOOL SGMotionClipShape(NSURL *file, CGFloat ratio, NSURL *out) {
 static dispatch_semaphore_t fluidWriteEntered, fluidWriteRelease;
 static BOOL holdFluidWrite, fluidWriteGateTimedOut, fluidWriteCancelled;
 
+static SGLockArtwork effectiveChoice;
+static BOOL effectiveChoiceSet;
+SGLockArtwork SGLockScreenEffectiveArtwork(void) { return effectiveChoiceSet ? effectiveChoice : SGLockScreenArtwork(); }
+void SGLockScreenSetEffectiveArtwork(SGLockArtwork artwork) {
+    SGLockArtwork previous = SGLockScreenEffectiveArtwork();
+    BOOL wasSet = effectiveChoiceSet;
+    effectiveChoice = artwork;
+    effectiveChoiceSet = YES;
+    if (!wasSet || previous != artwork)
+        [NSNotificationCenter.defaultCenter postNotificationName:SGNotificationLockScreenEffectiveArtworkChanged object:nil];
+}
+SGLockArtwork SGLockScreenSkipUnavailableMotion(void) { return SGLockArtworkOff; }
+NSArray<NSString *> *SGLockScreenStarViewOrder(void) { return @[@"canvas", @"lyrics", @"fill", @"colorful", @"default"]; }
+BOOL SGLockScreenStarOn(void) { return SGHidden(SGKeyLockScreenStar) && SGLockScreenArtwork() != SGLockArtworkOff; }
+CGFloat SGLockScreenCoverArtworkScale(void) { return 0.85; }
+
 CGSize SGFluidClipSize(CGFloat pixels) { return SGLyricsClipSize(MIN(pixels, SGFluidClipMaxWidthPixels)); }
 CGImageRef SGFluidClipFrame(CGImageRef cover, CGSize size) { return CGImageRetain(cover); }
+CGImageRef SGFluidClipFrameWithCoverScale(CGImageRef cover, CGSize size, CGFloat coverScale) { return SGFluidClipFrame(cover, size); }
+CGImageRef SGFillClipFrame(CGImageRef cover, CGSize size) { return SGFluidClipFrame(cover, size); }
 BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, BOOL (^current)(void)) {
     BOOL hold;
     @synchronized (cacheRoot) {
@@ -448,6 +466,12 @@ BOOL SGFluidClipWrite(NSURL *file, CGImageRef cover, CGSize size, BOOL (^current
         return NO;
     }
     return writeFrame(file, cover);
+}
+BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, CGFloat coverScale, BOOL (^current)(void)) {
+    return SGFluidClipWrite(file, cover, size, current);
+}
+BOOL SGFillClipWriteFrame(NSURL *file, CGImageRef frame, CGSize size, BOOL (^current)(void)) {
+    return SGFluidClipWrite(file, frame, size, current);
 }
 
 // PlayerState.publish sends this callback on every accepted report, even when
@@ -474,6 +498,7 @@ static void report(void) {
 }
 static void choose(SGLockArtwork value) {
     choice = value;
+    effectiveChoiceSet = NO;
     [NSNotificationCenter.defaultCenter postNotificationName:NSUserDefaultsDidChangeNotification object:nil];
     drainMain();
 }

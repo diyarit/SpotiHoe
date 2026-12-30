@@ -437,7 +437,10 @@ static void advanceAfterMissingMotion(void) {
     cancelPresentation(NO);
     SGLockScreenSetEffectiveArtwork(next);
     SGLog(@"lock motion: Canvas unavailable, using next enabled style %ld", (long)next);
-    if (next == SGLockArtworkLyrics) return;
+    if (next == SGLockArtworkLyrics) {
+        if (sg_title.length) SGNowPlayingSetExtras(@"motion", nil, sg_title);
+        return;
+    }
     if (next == SGLockArtworkEverySong) {
         showCover(sg_picture);
         return;
