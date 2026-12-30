@@ -781,7 +781,7 @@ NSString *SGSingStatusDetail(void) {
             NSTimeInterval seconds = SGSingLoaderPreparingSeconds();
             if (seconds < 0) return nil;
             return [NSString stringWithFormat:SGL(@"settings.karaoke.note.preparing_background", @"After an update, the iPhone prepares the voice model for the Neural Engine once, which takes about a minute. "
-                                              @"SpotiHoe does it now, in the background, so Karaoke starts at full speed when it is switched on (%.0f s so far)."), seconds];
+                                              @"Taurus does it now, in the background, so Karaoke starts at full speed when it is switched on (%.0f s so far)."), seconds];
         }
         case SGSingStateWaiting:
             if (sg_resting) {

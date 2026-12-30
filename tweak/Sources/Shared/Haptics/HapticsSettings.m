@@ -157,7 +157,7 @@ static NSArray<SGModSection *> *sections(SGVibrationsPreview *preview, void (^ex
     // Under In the Background while the install lacks the key iOS lists apps for Music Haptics by.
     SGModRow *unlisted = SGWarningRow(SGL(@"settings.vibrations.missing.title", @"In the Background is missing from this install"), SGL(@"settings.vibrations.missing.subtitle", @"Tap for why"), ^{
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"settings.vibrations.alert.missing.title", @"In the Background is missing")
-            message:SGL(@"settings.vibrations.alert.missing.message", @"iOS plays Music Haptics only for apps that say they support it, and only SpotiHoe's IPA build writes that into Spotify. This Spotify was put together another way, such as with SpotiHoe's .deb injected by hand, so the vibrations stop when Spotify leaves the screen. Music Haptics above still works while Spotify is open. Build the IPA with SpotiHoe to get both.")
+            message:SGL(@"settings.vibrations.alert.missing.message", @"iOS plays Music Haptics only for apps that say they support it, and only Taurus's IPA build writes that into Spotify. This Spotify was put together another way, such as with Taurus's .deb injected by hand, so the vibrations stop when Spotify leaves the screen. Music Haptics above still works while Spotify is open. Build the IPA with Taurus to get both.")
             preferredStyle:UIAlertControllerStyleAlert];
         SGPresentDark(alert);
         [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.ok", @"OK") style:UIAlertActionStyleCancel handler:nil]];

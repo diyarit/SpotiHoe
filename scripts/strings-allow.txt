@@ -3,6 +3,7 @@
 GitHub
 Spotify
 SpotiHoe
+Taurus
 App/About/Licenses.m	Vitrine
 App/About/Licenses.m	spoti.pw
 WDL
@@ -53,7 +54,7 @@ Shared/StatsFM/StatsFMPage.m	Account
 Shared/StatsFM/StatsFMPage.m	Cancel
 Shared/StatsFM/StatsFMPage.m	Connect
 Shared/StatsFM/StatsFMPage.m	Disconnect
-Shared/StatsFM/StatsFMPage.m	Enter the username from your stats.fm profile. SpotiHoe only reads public profiles: make yours public in stats.fm's privacy settings first.
+Shared/StatsFM/StatsFMPage.m	Enter the username from your stats.fm profile. Taurus only reads public profiles: make yours public in stats.fm's privacy settings first.
 Shared/StatsFM/StatsFMPage.m	Library
 Shared/StatsFM/StatsFMPage.m	Listening
 Shared/StatsFM/StatsFMPage.m	Listening history
@@ -69,14 +70,14 @@ Shared/StatsFM/StatsFMPage.m	On the full player's cover, when stats.fm has the t
 Shared/StatsFM/StatsFMPage.m	Plays
 Shared/StatsFM/StatsFMPage.m	Removes the username from this phone
 Shared/StatsFM/StatsFMPage.m	Show play count
-Shared/StatsFM/StatsFMPage.m	Stats.fm only counts plays it has imported or synced, so its totals can be lower than SpotiHoe's Listening stats. Top lists show the first 10; history shows the newest 50 plays.
+Shared/StatsFM/StatsFMPage.m	Stats.fm only counts plays it has imported or synced, so its totals can be lower than Taurus's Listening stats. Top lists show the first 10; history shows the newest 50 plays.
 Shared/StatsFM/StatsFMPage.m	The newest 50 plays from stats.fm
 Shared/StatsFM/StatsFMPage.m	The newest 50 plays stats.fm has for your account.
 Shared/StatsFM/StatsFMPage.m	The username of your public profile
-Shared/StatsFM/StatsFMPage.m	These are stats.fm's own counts for your account, not SpotiHoe's local play log.
+Shared/StatsFM/StatsFMPage.m	These are stats.fm's own counts for your account, not Taurus's local play log.
 Shared/StatsFM/StatsFMPage.m	Top artists
 Shared/StatsFM/StatsFMPage.m	Top tracks
 Shared/StatsFM/StatsFMPage.m	Totals, top tracks and top artists
 Shared/StatsFM/StatsFMPage.m	Your stats.fm listening totals, top tracks and artists, recent history, and the playing track's play count on the player.
 Shared/StatsFM/StatsFMPage.m	stats.fm account
-Shared/StatsFM/StatsFMPage.m	stats.fm must have a public profile. Its counts can lag behind Spotify and can be lower than SpotiHoe's local Listening stats; the local log is kept separately.
+Shared/StatsFM/StatsFMPage.m	stats.fm must have a public profile. Its counts can lag behind Spotify and can be lower than Taurus's local Listening stats; the local log is kept separately.

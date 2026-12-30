@@ -801,7 +801,7 @@ static UIButton *stepButton(NSString *symbol) {
             if (!result.files) {
                 sg_importing = NO;
                 [page.tableView reloadData];
-                showAlert(SGL(@"settings.stats.alert.no_history_found.title", @"No listening history found"), SGL(@"settings.stats.alert.no_history_found.message", @"Choose a SpotiHoe history export, Spotify StreamingHistory_music or Streaming_History_Audio JSON files, their ZIP, or a folder containing JSON files. Unreadable, unsupported or oversized files are skipped."));
+                showAlert(SGL(@"settings.stats.alert.no_history_found.title", @"No listening history found"), SGL(@"settings.stats.alert.no_history_found.message", @"Choose a Taurus history export, Spotify StreamingHistory_music or Streaming_History_Audio JSON files, their ZIP, or a folder containing JSON files. Unreadable, unsupported or oversized files are skipped."));
                 return;
             }
             [SGListeningLog() merge:result.plays completion:^(NSUInteger added, NSError *error) {
@@ -848,7 +848,7 @@ static void exportHistory(SGListeningPage *page) {
         NSError *error;
         NSData *data = SGHistoryJSON(snapshot, &error);
         NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-        NSURL *url = [directory URLByAppendingPathComponent:@"SpotiHoe-listening-history.json"];
+        NSURL *url = [directory URLByAppendingPathComponent:@"Taurus-listening-history.json"];
         BOOL saved = data && [NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&error]
                           && [data writeToURL:url options:NSDataWritingAtomic error:&error];
         if (!saved) [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
@@ -926,10 +926,10 @@ UIViewController *SGListeningStatsPage(void) {
     NSString *allTimeTitle = SGL(@"settings.stats.period.all_time", @"All time");
     SGModRow *allTime = SGPageRow(allTimeTitle, ^UIViewController *{ return periodPage(allTimeTitle, 0); });
     allTime.value = ^NSString *{ return read(@"allTime"); };
-    SGModRow *import = SGWithSymbol(SGStatActionRow(SGL(@"settings.stats.action.import", @"Import history"), SGL(@"settings.stats.action.import.subtitle", @"SpotiHoe JSON or Spotify JSON/ZIP"),
+    SGModRow *import = SGWithSymbol(SGStatActionRow(SGL(@"settings.stats.action.import", @"Import history"), SGL(@"settings.stats.action.import.subtitle", @"Taurus JSON or Spotify JSON/ZIP"),
         ^NSString *{ return sg_importing ? SGL(@"settings.stats.status.importing", @"Importing…") : nil; }, nil), @"square.and.arrow.down");
     SGModRow *folder = SGActionRow(SGL(@"settings.stats.action.import_folder", @"Import a folder"), SGL(@"settings.stats.action.import_folder.subtitle", @"JSON files in the selected folder and its subfolders"), nil);
-    SGModRow *export = SGWithSymbol(SGStatActionRow(SGL(@"settings.stats.action.export", @"Export history"), SGL(@"settings.stats.action.export.subtitle", @"SpotiHoe JSON, ready to import again"),
+    SGModRow *export = SGWithSymbol(SGStatActionRow(SGL(@"settings.stats.action.export", @"Export history"), SGL(@"settings.stats.action.export.subtitle", @"Taurus JSON, ready to import again"),
         ^NSString *{ return sg_exporting ? SGL(@"settings.stats.status.exporting", @"Exporting…") : nil; }, nil), @"square.and.arrow.up");
     SGModRow *erase = SGWithSymbol(SGActionRow(SGL(@"settings.stats.action.erase", @"Erase listening history"), nil, nil), @"trash");
     erase.color = SGRed();
@@ -942,7 +942,7 @@ UIViewController *SGListeningStatsPage(void) {
             allTime,
             SGStatRow(SGL(@"settings.stats.row.plays", @"Plays"), ^NSString *{ return read(@"plays"); }),
             SGStatRow(SGL(@"settings.stats.row.history", @"History"), ^NSString *{ return read(@"status"); }),
-        ], SGL(@"settings.stats.section.history.footer", @"Streaks use local calendar days when plays ended. A current streak can end yesterday until you listen today. Import Spotify's account or extended streaming history, or SpotiHoe's own versioned history export. Duplicate plays are skipped. Large selections may need to be imported in smaller batches.")),
+        ], SGL(@"settings.stats.section.history.footer", @"Streaks use local calendar days when plays ended. A current streak can end yesterday until you listen today. Import Spotify's account or extended streaming history, or Taurus's own versioned history export. Duplicate plays are skipped. Large selections may need to be imported in smaller batches.")),
         SGNotedSection(nil, @[SGSwitchRow(SGL(@"settings.stats.record.title", @"Record plays"), nil, SGKeyListeningStats)],
             SGL(@"settings.stats.record.footer", @"A play counts once it has run 30 seconds, or half of a shorter track. History stays on this phone unless you export it.")),
         SGSection(nil, @[import, folder, export]),

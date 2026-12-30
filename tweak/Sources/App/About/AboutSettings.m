@@ -257,7 +257,7 @@ SGModPage *SGStoragePage(void) {
     return [[SGModPage alloc] initWithTitle:SGL(@"settings.mod.storage.title", @"Storage") intro:nil sections:@[
         SGNotedSection(@"Spotify", @[cacheLimit, storage],
             SGL(@"settings.mod.storage.footer", @"Spotify trims its cache to the size you choose and keeps your downloads. With a small cache, Pixie may need to download a streamed track before exporting it.")),
-        SGSection(@"SpotiHoe", @[cache, SGSearchIdentified(SGArtworkCacheRow(), @"action.artwork.clear"), covers, artistLogoStorage(), lyrics,
+        SGSection(@"Taurus", @[cache, SGSearchIdentified(SGArtworkCacheRow(), @"action.artwork.clear"), covers, artistLogoStorage(), lyrics,
             SGSavedTranslationsRow(), SGSearchIdentified(history, @"action.stats.history")]),
     ] footer:nil];
 }

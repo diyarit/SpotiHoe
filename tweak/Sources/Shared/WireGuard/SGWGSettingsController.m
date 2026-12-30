@@ -83,7 +83,7 @@ static NSString *SGWGLocalizedFailureReason(SGWGFailureReason reason, OSStatus c
         case SGWGFailureEngineLoadFailed:
             return SGL(@"settings.wireguard.reason_engine_load", @"Could not load the WireGuard engine (libsgwg.dylib). Check app signing or reinstall the IPA.");
         case SGWGFailureEngineIncompatible:
-            return SGL(@"settings.wireguard.reason_engine_incompatible", @"The bundled WireGuard engine is incompatible with this SpotiHoe version. Reinstall a matching IPA.");
+            return SGL(@"settings.wireguard.reason_engine_incompatible", @"The bundled WireGuard engine is incompatible with this Taurus version. Reinstall a matching IPA.");
         case SGWGFailureKeychainLocked:
             return SGL(@"settings.wireguard.reason_keychain_locked", @"Keychain is locked. Unlock the device and reopen Spotify.");
         case SGWGFailureKeychainMissingEntitlement:
@@ -454,11 +454,11 @@ static NSArray<NSString *> *Kinds(void) { return @[SGWGKindWireGuard, SGWGKindHT
         case WGSectionLyrics:
             switch (SGWGSettingLyricsRoute()) {
                 case SGWGLyricsBlockedDirect:
-                    return SGL(@"settings.wireguard.lyrics_blocked_footer", @"Only SpotiHoe's own lyrics requests to Genius connect directly, even when the tunnel is not ready. Genius sees your real IP and the song you look up. Other requests, including Spotify's own traffic, keep the tunnel's existing protection. Applies to new requests immediately.");
+                    return SGL(@"settings.wireguard.lyrics_blocked_footer", @"Only Taurus's own lyrics requests to Genius connect directly, even when the tunnel is not ready. Genius sees your real IP and the song you look up. Other requests, including Spotify's own traffic, keep the tunnel's existing protection. Applies to new requests immediately.");
                 case SGWGLyricsAllDirect:
-                    return SGL(@"settings.wireguard.lyrics_all_footer", @"Only SpotiHoe's own lyrics requests to listed HTTPS provider hosts connect directly, even when the tunnel is not ready. Those sites see your real IP and the song you look up. Other requests, including Spotify's own traffic, keep the tunnel's existing protection. Applies to new requests immediately.");
+                    return SGL(@"settings.wireguard.lyrics_all_footer", @"Only Taurus's own lyrics requests to listed HTTPS provider hosts connect directly, even when the tunnel is not ready. Those sites see your real IP and the song you look up. Other requests, including Spotify's own traffic, keep the tunnel's existing protection. Applies to new requests immediately.");
                 default:
-                    return SGL(@"settings.wireguard.lyrics_tunnel_footer", @"SpotiHoe's own lyrics requests use the tunnel and fail when it is not ready; blocked sources can fall back. Direct connections would reveal your real IP and the song you look up to those sites. Spotify's own traffic keeps the tunnel's existing protection. Applies to new requests immediately.");
+                    return SGL(@"settings.wireguard.lyrics_tunnel_footer", @"Taurus's own lyrics requests use the tunnel and fail when it is not ready; blocked sources can fall back. Direct connections would reveal your real IP and the song you look up to those sites. Spotify's own traffic keeps the tunnel's existing protection. Applies to new requests immediately.");
             }
         case WGSectionServer:
             return self.selectedWireGuard ? nil : SGL(@"settings.wireguard.footer_server", @"HTTP and HTTPS use CONNECT. HTTP sends proxy credentials without encryption; prefer HTTPS. HTTPS verifies the proxy certificate. Credentials are bound to the connection type, server, port and user, and cleared when these change.");

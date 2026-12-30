@@ -666,14 +666,14 @@ static NSData *replaceStringFields(NSData *body, NSDictionary<NSNumber *, NSStri
 
 NSData *SGPatchPremiumPlanRow(NSData *body) {
     return replaceStringFields(body, @{
-        @3: @"SpotiHoe",
+        @3: @"Taurus",
         @4: @"#FFD2D7",
-        @18: @"SpotiHoe",
+        @18: @"Taurus",
     });
 }
 
 NSData *SGPatchPremiumBadge(NSData *body) {
-    return SGPBSerialize(@[SGPBString(1, @"SpotiHoe"), SGPBVarint(2, 2), SGPBString(3, @"#FFD2D7")]);
+    return SGPBSerialize(@[SGPBString(1, @"Taurus"), SGPBVarint(2, 2), SGPBString(3, @"#FFD2D7")]);
 }
 
 static NSData *planFeature(NSString *text) {
@@ -686,15 +686,15 @@ NSData *SGPatchPlanOverview(NSData *body) {
     dispatch_once(&once, ^{
         NSData *subscription = SGPBSerialize(@[
             SGPBVarint(2, 2),
-            SGPBString(3, @"SpotiHoe"),
-            SGPBString(4, @"SpotiHoe"),
+            SGPBString(3, @"Taurus"),
+            SGPBString(4, @"Taurus"),
             SGPBString(5, @"#FFD2D7"),
             SGPBBytes(20, planFeature(@"Ad-free music listening")),
             SGPBBytes(20, planFeature(@"Play songs in any order")),
             SGPBBytes(20, planFeature(@"Organize your listening queue")),
         ]);
         NSData *notice = SGPBSerialize(@[
-            SGPBString(1, @"SpotiHoe applies patches to unlock certain Premium features. It's free."),
+            SGPBString(1, @"Taurus applies patches to unlock certain Premium features. It's free."),
             SGPBVarint(7, 2),
         ]);
         overview = SGPBSerialize(@[SGPBBytes(1, subscription), SGPBBytes(2, notice)]);

@@ -32,7 +32,7 @@ static NSString *const kZlib =
 UIViewController *SGLicensesPage(void) {
     // Keep the existing localization key for the license shared with upstream.
     NSString *gpl = SGL(@"settings.mod.licenses.vitrine.subtitle", @"GNU General Public License v3.0");
-    SGModRow *mod = SGLinkRow(@"SpotiHoe", gpl, @"https://www.gnu.org/licenses/gpl-3.0.html");
+    SGModRow *mod = SGLinkRow(@"Taurus", gpl, @"https://www.gnu.org/licenses/gpl-3.0.html");
     SGModRow *upstream = SGLinkRow(@"Vitrine", gpl, @"https://github.com/My-Name-Is-Jeff/vitrine");
     SGModRow *original = SGLinkRow(@"spoti.pw", nil, @"https://github.com/skopevoj/spoti.pw");
     SGModRow *bs2b = SGLinkRow(@"libbs2b", SGL(@"settings.mod.licenses.bs2b.subtitle", @"Crossfeed · MIT License"), @"https://github.com/alexmarsev/libbs2b");
@@ -47,7 +47,7 @@ UIViewController *SGLicensesPage(void) {
                                      @"https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M");
     return [[SGModPage alloc] initWithTitle:SGL(@"settings.mod.licenses.title", @"Licenses") intro:SGL(@"settings.mod.licenses.intro", @"The mod's own license, and the code from others it includes.") sections:@[
         SGSection(nil, @[mod, upstream, original]),
-        SGNotedSection(nil, @[eevee], SGL(@"settings.mod.licenses.eevee.note", @"By whoeevee (whoeevee/EeveeSpotify), under the GNU General Public License v3.0, as SpotiHoe is.\n\n"
+        SGNotedSection(nil, @[eevee], SGL(@"settings.mod.licenses.eevee.note", @"By whoeevee (whoeevee/EeveeSpotify), under the GNU General Public License v3.0, as Taurus is.\n\n"
                                       @"Ported from it, on the Premium, ads & privacy page: Hide ads (the ad services kept from starting, "
                                       @"ad components taken out of Home and Search, ad sections out of the feeds, ad requests answered empty), "
                                       @"Hide upsells (the Premium pop-ups, and the ad and upsell flags it turns off) and Spoof Premium "

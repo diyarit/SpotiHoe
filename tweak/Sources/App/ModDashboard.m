@@ -117,7 +117,7 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     _brandTile = [[UIImageView alloc] initWithImage:dashTile(@"headphones", SGGreen(), 68)];
     _brandTile.contentMode = UIViewContentModeScaleAspectFit;
     _brandTile.isAccessibilityElement = NO;
-    _brandName = dashLabel(SGL(@"dashboard.brand.name", @"SpotiHoe"), UIColor.whiteColor, 1);
+    _brandName = dashLabel(SGL(@"dashboard.brand.name", @"Taurus"), UIColor.whiteColor, 1);
     _brandName.accessibilityTraits = UIAccessibilityTraitHeader;
     [_card addSubview:_brandTile];
     [_card addSubview:_brandName];

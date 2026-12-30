@@ -467,7 +467,7 @@ NSDictionary<NSString *, id> *SGDSPReadPresetFile(NSData *data, NSString *fallba
     // Files already shared under the old name are the same v1 format.
     if (![file isKindOfClass:NSDictionary.class] ||
         (![file[@"format"] isEqual:@"spotihoe.audio-preset"] && ![file[@"format"] isEqual:@"vitrine.audio-preset"])) {
-        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.format", @"This file is not a SpotiHoe audio preset.");
+        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.format", @"This file is not a Taurus audio preset.");
         return nil;
     }
     id version = file[@"version"];
@@ -478,7 +478,7 @@ NSDictionary<NSString *, id> *SGDSPReadPresetFile(NSData *data, NSString *fallba
         return nil;
     }
     if ([version doubleValue] > 1) {
-        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.newer", @"This preset was made by a newer SpotiHoe. Update SpotiHoe to import it.");
+        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.newer", @"This preset was made by a newer Taurus. Update Taurus to import it.");
         return nil;
     }
     if (![file[@"values"] isKindOfClass:NSDictionary.class]) {
@@ -487,7 +487,7 @@ NSDictionary<NSString *, id> *SGDSPReadPresetFile(NSData *data, NSString *fallba
     }
     NSDictionary<NSString *, id> *values = presetFileValues(file[@"values"], YES);
     if (!values.count) {
-        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.empty", @"This preset has no settings this version of SpotiHoe can use.");
+        if (error) *error = SGL(@"settings.audioeffects.presetfile.error.empty", @"This preset has no settings this version of Taurus can use.");
         return nil;
     }
     NSString *title = [file[@"name"] isKindOfClass:NSString.class] ? file[@"name"] : @"";

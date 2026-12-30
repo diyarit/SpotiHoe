@@ -223,7 +223,7 @@ static const CGFloat kLogoRadius = 22;
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.isAccessibilityElement = YES;
-    self.accessibilityLabel = @"SpotiHoe";
+    self.accessibilityLabel = @"Taurus";
     self.accessibilityTraits = UIAccessibilityTraitImage;
 
     _pane = [UIView new];
