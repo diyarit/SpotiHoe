@@ -669,7 +669,8 @@ static void retryPresentation(void) {
         BOOL titleChanged = NO;
         NSString *uri = SGURIString(state.track.URI);
         if (sg_trackURI.length && [uri isEqualToString:sg_trackURI]) {
-            if ((motionOn(sg_choice) || sg_choice == SGLockArtworkEverySong) && [sg_picture isEqualToString:sg_trackURI]) {
+            if ((motionOn(sg_choice) || sg_choice == SGLockArtworkEverySong || sg_choice == SGLockArtworkFill)
+                && [sg_picture isEqualToString:sg_trackURI]) {
                 NSString *freshPicture = pictureOf(state.track);
                 if (![freshPicture isEqualToString:sg_trackURI]) sg_picture = freshPicture;
             }

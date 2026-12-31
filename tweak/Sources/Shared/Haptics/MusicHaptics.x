@@ -355,12 +355,26 @@ static void completeEngineStop(void) {
     sg_callbacks = nil;
 }
 
+static NSError *hapticExceptionError(NSException *exception) {
+    return [NSError errorWithDomain:@"com.apple.CoreHaptics" code:CHHapticErrorCodeEngineNotRunning
+                           userInfo:@{NSLocalizedDescriptionKey: exception.reason ?: exception.name ?: @"CoreHaptics exception"}];
+}
+
 static void operationFailed(NSString *operation, NSError *error, id<CHHapticPatternPlayer> player) {
     recordFailure(operation, error);
     if (handleEngineStopped(error)) return;
     // Cancel before dropping a player on a live engine. If cancellation fails, retain it through teardown.
     NSError *cancelError = nil;
-    if (player && ![player cancelAndReturnError:&cancelError]) {
+    BOOL playerCancelled = YES;
+    if (player) {
+        @try {
+            playerCancelled = [player cancelAndReturnError:&cancelError];
+        } @catch (NSException *exception) {
+            playerCancelled = NO;
+            cancelError = hapticExceptionError(exception);
+        }
+    }
+    if (!playerCancelled) {
         recordFailure(@"the player could not be cancelled", cancelError);
         if (!handleEngineStopped(cancelError)) {
             sg_failedPlayer = player;
@@ -368,7 +382,16 @@ static void operationFailed(NSString *operation, NSError *error, id<CHHapticPatt
         }
         return;
     }
-    if (sg_rumble && ![sg_rumble cancelAndReturnError:&cancelError]) {
+    BOOL rumbleCancelled = YES;
+    if (sg_rumble) {
+        @try {
+            rumbleCancelled = [sg_rumble cancelAndReturnError:&cancelError];
+        } @catch (NSException *exception) {
+            rumbleCancelled = NO;
+            cancelError = hapticExceptionError(exception);
+        }
+    }
+    if (!rumbleCancelled) {
         recordFailure(@"the rumble could not be cancelled", cancelError);
         if (!handleEngineStopped(cancelError)) stopEngine();
         return;
@@ -384,9 +407,16 @@ static BOOL engineReady(void) {
 
 static void stopRumble(NSTimeInterval at) {
     sg_quietSince = sg_zeroDeadline = 0;
-    if (handleEngineStopped(nil) || sg_engineStopping || sg_stopRequested || !sg_rumbling) return;
+    if (handleEngineStopped(nil) || !sg_engineRunning || sg_engineStopping || sg_stopRequested || !sg_rumbling || !sg_rumble) return;
     NSError *error = nil;
-    if (![sg_rumble stopAtTime:at error:&error]) {
+    BOOL stopped = NO;
+    @try {
+        stopped = [sg_rumble stopAtTime:at error:&error];
+    } @catch (NSException *exception) {
+        stopped = NO;
+        error = hapticExceptionError(exception);
+    }
+    if (!stopped) {
         operationFailed(@"the rumble did not stop", error, nil);
         return;
     }
@@ -473,7 +503,16 @@ static void playTap(const SGMusicEvent *event) {
     CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[hit] parameters:@[] error:&error];
     id<CHHapticPatternPlayer> player = pattern ? [sg_engine createPlayerWithPattern:pattern error:&error] : nil;
     if (player && !engineReady()) return;
-    if (!player || ![player startAtTime:at error:&error]) {
+    BOOL started = NO;
+    if (player) {
+        @try {
+            started = [player startAtTime:at error:&error];
+        } @catch (NSException *exception) {
+            started = NO;
+            error = hapticExceptionError(exception);
+        }
+    }
+    if (!started) {
         operationFailed(@"a tap did not play", error, player);
         return;
     }
@@ -502,7 +541,16 @@ static void playPreview(BOOL rumbles) {
     CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:events parameters:@[] error:&error];
     id<CHHapticPatternPlayer> player = pattern ? [sg_engine createPlayerWithPattern:pattern error:&error] : nil;
     if (player && !engineReady()) return;
-    if (!player || ![player startAtTime:CHHapticTimeImmediate error:&error]) {
+    BOOL started = NO;
+    if (player) {
+        @try {
+            started = [player startAtTime:CHHapticTimeImmediate error:&error];
+        } @catch (NSException *exception) {
+            started = NO;
+            error = hapticExceptionError(exception);
+        }
+    }
+    if (!started) {
         operationFailed(@"the preview did not play", error, player);
         return;
     }
@@ -559,13 +607,27 @@ static void playLevel(const SGMusicEvent *event) {
         [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticSharpnessControl value:event->sharpness relativeTime:0],
     ];
     if (!engineReady()) return;
-    if (![sg_rumble sendParameters:controls atTime:sg_rumbling ? at : CHHapticTimeImmediate error:&error]) {
+    BOOL sent = NO;
+    @try {
+        sent = [sg_rumble sendParameters:controls atTime:sg_rumbling ? at : CHHapticTimeImmediate error:&error];
+    } @catch (NSException *exception) {
+        sent = NO;
+        error = hapticExceptionError(exception);
+    }
+    if (!sent) {
         operationFailed(@"the rumble's level did not change", error, nil);
         return;
     }
     if (!engineReady()) return;
     if (!sg_rumbling) {
-        if (![sg_rumble startAtTime:at error:&error]) {
+        BOOL started = NO;
+        @try {
+            started = [sg_rumble startAtTime:at error:&error];
+        } @catch (NSException *exception) {
+            started = NO;
+            error = hapticExceptionError(exception);
+        }
+        if (!started) {
             operationFailed(@"the rumble did not start", error, nil);
             return;
         }

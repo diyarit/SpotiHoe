@@ -43,13 +43,15 @@ static CGContextRef newContext(CGSize size, void *data, size_t bytesPerRow) {
 }
 
 static CGImageRef newBlurred(CGImageRef cover) {
-    if (!cover) return NULL;
+    if (!cover || !CGImageGetWidth(cover) || !CGImageGetHeight(cover)) return NULL;
     static CIContext *renderer;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ renderer = [CIContext contextWithOptions:@{kCIContextUseSoftwareRenderer: @YES}]; });
     if (!renderer) return NULL;
     CIImage *input = [CIImage imageWithCGImage:cover];
-    CGFloat scale = kBlurSide / MAX(input.extent.size.width, input.extent.size.height);
+    CGFloat maxSide = MAX(input.extent.size.width, input.extent.size.height);
+    if (!isfinite(maxSide) || maxSide <= 0) return NULL;
+    CGFloat scale = kBlurSide / maxSide;
     input = [input imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
     CGRect extent = input.extent;
     CIImage *output = [[[input imageByClampingToExtent]

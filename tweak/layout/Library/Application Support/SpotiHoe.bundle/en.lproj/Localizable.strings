@@ -185,6 +185,12 @@
 "dashboard.brand.name" = "Taurus";
 
 "dashboard.quick.ads" = "Hide ads";
+"dashboard.quick.automix" = "AutoMix";
+"dashboard.quick.customize.note" = "Choose and reorder the quick toggle chips shown on the dashboard.";
+"dashboard.quick.customize.title" = "Quick toggles";
+"dashboard.quick.gamemode" = "Game mode";
+"dashboard.quick.haptics" = "Control haptics";
+"dashboard.quick.liveactivity" = "Live Activity";
 "dashboard.quick.premium" = "Spoof Premium";
 "dashboard.quick.telemetry" = "Block telemetry";
 "dashboard.quick.upsells" = "Hide upsells";
@@ -1874,6 +1880,10 @@
 "settings.lockscreen.needs_ios26.alert.message" = "This iPhone has iOS %@. The lock screen takes moving artwork from apps from iOS 26 on, so the Canvas and Apple Music's animated covers can show there once the iPhone is updated.";
 "settings.lockscreen.needs_ios26.alert.title" = "Needs iOS 26";
 "settings.lockscreen.needs_ios26.status" = "Needs iOS 26";
+"settings.lockscreen.preview.caption_cycle" = "Preview: %@ · Tap to preview next enabled style";
+"settings.lockscreen.preview.caption_single" = "Preview: %@";
+"settings.lockscreen.preview.lyric_now" = "Turn the lights down low";
+"settings.lockscreen.preview.lyric_prev" = "Chasing the midnight glow";
 "settings.lockscreen.star_switch.subtitle" = "Cycle through the enabled full-screen artwork styles in order";
 "settings.lockscreen.star_switch.title" = "Switch with the star";
 "settings.lockscreen.translations.subtitle" = "Under the line, when the lyrics have one or automatic translation makes one";
@@ -3935,6 +3945,8 @@
 "settings.stats.recap.days.streak" = "Longest streak: %@ in a row, %@.";
 "settings.stats.recap.discoveries.artists.plural" = "%@ new artists";
 "settings.stats.recap.discoveries.artists.singular" = "%@ new artist";
+"settings.stats.recap.discoveries.songs.period.plural" = "and %@ new songs, first played in this period";
+"settings.stats.recap.discoveries.songs.period.singular" = "and %@ new song, first played in this period";
 "settings.stats.recap.discoveries.songs.plural" = "and %@ new songs, first played this year";
 "settings.stats.recap.discoveries.songs.singular" = "and %@ new song, first played this year";
 "settings.stats.recap.discoveries.top" = "Your top discovery: %@, with %@.";
@@ -3942,6 +3954,7 @@
 "settings.stats.recap.kicker" = "%@ · %@";
 "settings.stats.recap.not_ready.message" = "%@ has %@ with plays. A recap needs %lu. Keep listening, or import your Spotify history to fill in the days this phone did not record.";
 "settings.stats.recap.not_ready.title" = "Not enough listening yet";
+"settings.stats.recap.peak.hour_time" = "%@ listened during your peak hour.";
 "settings.stats.recap.peak.line" = "was your hour for music";
 "settings.stats.recap.peak.month" = "%@ was your month, with %@.";
 "settings.stats.recap.prompt.later" = "Not now";
@@ -3949,8 +3962,10 @@
 "settings.stats.recap.prompt.play" = "Play";
 "settings.stats.recap.prompt.title" = "Your %@ Recap is ready";
 "settings.stats.recap.ready" = "Your %@ Recap is ready";
+"settings.stats.recap.recent.title" = "Last 30 Days";
 "settings.stats.recap.share.failed" = "Could not share the card";
 "settings.stats.recap.share.mark" = "Taurus · %@ Recap";
+"settings.stats.recap.story.custom_title" = "%@ Recap";
 "settings.stats.recap.story.title" = "Your %@ Recap";
 "settings.stats.recap.subtitle" = "A year of listening, card by card";
 "settings.stats.recap.title" = "Recap";
@@ -4458,6 +4473,3 @@
 "settings.wireguard.unsupported_title" = "Not supported";
 "settings.wireguard.username" = "User name";
 "settings.wireguard.yes" = "yes";
-
-"settings.wrapped.banner.a11y" = "Spotify Wrapped. Your year in music. Tap to open it. Wrapped always stays in Taurus settings.";
-"settings.wrapped.banner.subtitle" = "Your year in music. You can always find Wrapped in Taurus settings.";

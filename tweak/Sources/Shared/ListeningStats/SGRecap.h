@@ -21,6 +21,7 @@ NSArray<SGRecapYear *> *SGRecapYears(NSArray<SGPlay *> *plays, NSCalendar *calen
 
 @interface SGRecap : NSObject
 @property (nonatomic, strong) NSDateInterval *year;
+@property (nonatomic, copy) NSString *customTitle;
 @property (nonatomic) NSUInteger plays, activeDays;
 @property (nonatomic) int64_t ms;
 @property (nonatomic, readonly) BOOL eligible;
@@ -40,6 +41,8 @@ NSArray<SGRecapYear *> *SGRecapYears(NSArray<SGPlay *> *plays, NSCalendar *calen
 // The recap of the year holding `date`. `now` keeps a year still running from counting days to come. Nil when the
 // year cannot be represented.
 SGRecap *SGRecapBuild(NSArray<SGPlay *> *plays, NSDate *date, NSDate *now, NSCalendar *calendar);
+// Rolling recap over the last `days` calendar days ending at `now` (eligible from 1 active day).
+SGRecap *SGRecapBuildRecent(NSArray<SGPlay *> *plays, NSUInteger days, NSDate *now, NSCalendar *calendar);
 
 // When the year just ended is announced: on the first SGRecapAnnouncementDays days of the next one.
 typedef NS_ENUM(NSInteger, SGRecapAnnouncement) { SGRecapAnnounceOnLaunch, SGRecapAnnounceInSettings, SGRecapAnnounceOff };

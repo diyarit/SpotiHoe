@@ -258,20 +258,20 @@ static void planCases(void) {
                                    SGPBVarint(6, 1), SGPBString(18, @"free")]);
     NSData *patchedRow = SGPatchPremiumPlanRow(row);
     check([SGPBText(SGPBFirst(SGPBParse(patchedRow), 3)) isEqualToString:@"Taurus"]
-          && [SGPBText(SGPBFirst(SGPBParse(patchedRow), 4)) isEqualToString:@"#FFD2D7"]
+          && [SGPBText(SGPBFirst(SGPBParse(patchedRow), 4)) isEqualToString:@"#1ED760"]
           && [SGPBText(SGPBFirst(SGPBParse(patchedRow), 18)) isEqualToString:@"Taurus"]
           && SGPBFirst(SGPBParse(patchedRow), 6).varint == 1, @"Premium plan row rewritten, other fields kept");
     check(SGPatchPremiumPlanRow(hex("0aff")) == nil, @"malformed plan row passes unchanged");
     NSData *badge = SGPatchPremiumBadge(NSData.data);
     check([SGPBText(SGPBFirst(SGPBParse(badge), 1)) isEqualToString:@"Taurus"]
           && SGPBFirst(SGPBParse(badge), 2).varint == 2
-          && [SGPBText(SGPBFirst(SGPBParse(badge), 3)) isEqualToString:@"#FFD2D7"], @"Premium badge is Taurus");
+          && [SGPBText(SGPBFirst(SGPBParse(badge), 3)) isEqualToString:@"#1ED760"], @"Premium badge is Taurus");
     NSData *overview = SGPatchPlanOverview(NSData.data);
     NSArray<SGPBField *> *fields = SGPBParse(overview);
     NSData *subscription = SGPBFirst(fields, 1).payload;
     NSData *notice = SGPBFirst(fields, 2).payload;
     check([SGPBText(SGPBFirst(SGPBParse(subscription), 3)) isEqualToString:@"Taurus"]
-          && [SGPBText(SGPBFirst(SGPBParse(subscription), 5)) isEqualToString:@"#FFD2D7"]
+          && [SGPBText(SGPBFirst(SGPBParse(subscription), 5)) isEqualToString:@"#1ED760"]
           && SGPBText(SGPBFirst(SGPBParse(notice), 1)).length > 0, @"plan overview has Taurus plan and notice");
     NSUInteger featureCount = 0;
     for (SGPBField *field in SGPBParse(subscription))

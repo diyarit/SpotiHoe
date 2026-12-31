@@ -1,11 +1,17 @@
 #import "ModDashboard.h"
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
+#import "Settings/SGSourcesPage.h"
 #import "Shared/AdBlock/AdBlock.h"
+#import "Shared/AutoMix/AutoMix.h"
+#import "Shared/GameMode/GameMode.h"
+#import "Shared/LiveActivity/LiveActivity.h"
 #import "Shared/Privacy/Privacy.h"
 #import "Shared/Haptics/Haptics.h"
 #import "App/Onboarding/Onboarding.h"
 #import <QuartzCore/QuartzCore.h>
+
+#define SGKeyDashboardQuickSwitches @"spotihoe.dashboard.quickSwitches"
 
 static UIFont *dashFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style) {
     UIFont *base = [UIFont systemFontOfSize:size weight:weight];
@@ -57,14 +63,46 @@ static UIView *dashCardView(void) {
     return card;
 }
 
-// The quick switches in the hero card: real settings, stored the moment they are tapped.
-static NSArray<NSDictionary *> *dashQuickSwitches(void) {
+// All toggles available as hero-card quick chips; users can pick and reorder them.
+static NSArray<NSDictionary *> *dashAllQuickSwitches(void) {
     return @[
-        @{@"title": SGL(@"dashboard.quick.ads", @"Hide ads"), @"key": SGKeyHideAds, @"on": @NO},
-        @{@"title": SGL(@"dashboard.quick.upsells", @"Hide upsells"), @"key": SGKeyHideUpsells, @"on": @NO},
-        @{@"title": SGL(@"dashboard.quick.telemetry", @"Block telemetry"), @"key": SGKeyBlockTelemetry, @"on": @YES},
-        @{@"title": SGL(@"dashboard.quick.premium", @"Spoof Premium"), @"key": SGKeyFakePremium, @"on": @NO},
+        @{@"id": @"ads", @"title": SGL(@"dashboard.quick.ads", @"Hide ads"), @"key": SGKeyHideAds, @"on": @NO},
+        @{@"id": @"upsells", @"title": SGL(@"dashboard.quick.upsells", @"Hide upsells"), @"key": SGKeyHideUpsells, @"on": @NO},
+        @{@"id": @"telemetry", @"title": SGL(@"dashboard.quick.telemetry", @"Block telemetry"), @"key": SGKeyBlockTelemetry, @"on": @YES},
+        @{@"id": @"premium", @"title": SGL(@"dashboard.quick.premium", @"Spoof Premium"), @"key": SGKeyFakePremium, @"on": @NO},
+        @{@"id": @"haptics", @"title": SGL(@"dashboard.quick.haptics", @"Control haptics"), @"key": SGKeyControlHaptics, @"on": @YES},
+        @{@"id": @"automix", @"title": SGL(@"dashboard.quick.automix", @"AutoMix"), @"key": SGKeyAutoMix, @"on": @NO},
+        @{@"id": @"gamemode", @"title": SGL(@"dashboard.quick.gamemode", @"Game mode"), @"key": SGKeyGameMode, @"on": @NO},
+        @{@"id": @"liveactivity", @"title": SGL(@"dashboard.quick.liveactivity", @"Live Activity"), @"key": SGKeyLiveActivity, @"on": @NO},
     ];
+}
+
+static NSArray<NSString *> *dashQuickSwitchOrder(void) {
+    NSArray<NSDictionary *> *all = dashAllQuickSwitches();
+    NSMutableSet<NSString *> *valid = [NSMutableSet set];
+    for (NSDictionary *item in all) [valid addObject:item[@"id"]];
+    id saved = [NSUserDefaults.standardUserDefaults objectForKey:SGKeyDashboardQuickSwitches];
+    if ([saved isKindOfClass:NSArray.class]) {
+        NSMutableArray<NSString *> *order = [NSMutableArray array];
+        for (id key in (NSArray *)saved) {
+            if ([key isKindOfClass:NSString.class] && [valid containsObject:key] && ![order containsObject:key])
+                [order addObject:key];
+        }
+        if (order.count) return order;
+    }
+    return @[@"ads", @"upsells", @"telemetry", @"premium"];
+}
+
+static NSArray<NSDictionary *> *dashQuickSwitches(void) {
+    NSArray<NSDictionary *> *all = dashAllQuickSwitches();
+    NSMutableDictionary<NSString *, NSDictionary *> *byID = [NSMutableDictionary dictionary];
+    for (NSDictionary *item in all) byID[item[@"id"]] = item;
+    NSMutableArray<NSDictionary *> *picked = [NSMutableArray array];
+    for (NSString *identifier in dashQuickSwitchOrder()) {
+        NSDictionary *item = byID[identifier];
+        if (item) [picked addObject:item];
+    }
+    return picked;
 }
 
 // Position flow chips left to right, wrapping inside maxWidth; returns the height they take.
@@ -87,21 +125,25 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 #pragma mark - hero card
 
 @interface SGModDashboardHeroView : UIView
+- (instancetype)initWithOpenPage:(void (^)(UIViewController *))openPage;
 @end
 
 @implementation SGModDashboardHeroView {
     NSArray<NSDictionary *> *_quick;
+    void (^_openPage)(UIViewController *);
     UIView *_card;
     CAGradientLayer *_wash;
     UIImageView *_brandTile;
     UILabel *_brandName;
+    UIButton *_customize;
     NSArray<UILabel *> *_statValues, *_statLabels;
     NSArray<UIButton *> *_quickButtons;
+    id _defaultsObserver;
 }
 
-- (instancetype)init {
+- (instancetype)initWithOpenPage:(void (^)(UIViewController *))openPage {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    _quick = dashQuickSwitches();
+    _openPage = [openPage copy];
     self.backgroundColor = SGPageBackground();
     _card = dashCardView();
     _wash = [CAGradientLayer layer];
@@ -121,6 +163,19 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     _brandName.accessibilityTraits = UIAccessibilityTraitHeader;
     [_card addSubview:_brandTile];
     [_card addSubview:_brandName];
+
+    _customize = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *editLook = [UIButtonConfiguration filledButtonConfiguration];
+    editLook.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    editLook.image = [UIImage systemImageNamed:@"slider.horizontal.3"
+                             withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
+    editLook.baseBackgroundColor = [UIColor colorWithWhite:1 alpha:0.09];
+    editLook.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.78];
+    editLook.contentInsets = NSDirectionalEdgeInsetsMake(7, 9, 7, 9);
+    _customize.configuration = editLook;
+    _customize.accessibilityLabel = SGL(@"dashboard.quick.customize.title", @"Quick toggles");
+    [_customize addTarget:self action:@selector(customizeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_card addSubview:_customize];
 
     NSMutableArray<UILabel *> *statValues = [NSMutableArray array], *statLabels = [NSMutableArray array];
     NSArray<NSString *> *statTitles = @[SGL(@"dashboard.stat.version", @"Version"),
@@ -143,6 +198,49 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     _statValues = statValues;
     _statLabels = statLabels;
 
+    [self rebuildQuickChips];
+    __weak typeof(self) weakSelf = self;
+    _defaultsObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil
+                                                                         queue:nil
+                                                                    usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            BOOL changed = [strongSelf rebuildQuickChips];
+            [strongSelf setNeedsLayout];
+            if (changed && strongSelf.window) {
+                for (UIView *v = strongSelf.superview; v; v = v.superview) {
+                    if ([v isKindOfClass:UITableView.class]) {
+                        UITableView *table = (UITableView *)v;
+                        [table beginUpdates];
+                        [table endUpdates];
+                        break;
+                    }
+                }
+            }
+        });
+    }];
+    return self;
+}
+
+- (void)dealloc {
+    if (_defaultsObserver) [NSNotificationCenter.defaultCenter removeObserver:_defaultsObserver];
+}
+
+- (BOOL)rebuildQuickChips {
+    NSArray<NSDictionary *> *next = dashQuickSwitches();
+    if (_quickButtons.count == next.count) {
+        BOOL same = YES;
+        for (NSUInteger i = 0; i < next.count; i++) {
+            if (![_quick[i][@"id"] isEqualToString:next[i][@"id"]]) { same = NO; break; }
+        }
+        if (same) {
+            [self refreshQuickChips];
+            return NO;
+        }
+    }
+    for (UIButton *old in _quickButtons) [old removeFromSuperview];
+    _quick = next;
     NSMutableArray<UIButton *> *quickButtons = [NSMutableArray array];
     for (NSUInteger i = 0; i < _quick.count; i++) {
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -158,7 +256,26 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
         [_card addSubview:button];
     }
     _quickButtons = quickButtons;
-    return self;
+    [self refreshQuickChips];
+    return YES;
+}
+
+- (void)customizeTapped {
+    if (!_openPage) return;
+    dashHaptic();
+    NSMutableArray<SGSource *> *sources = [NSMutableArray array];
+    for (NSDictionary *item in dashAllQuickSwitches()) {
+        [sources addObject:[SGSource sourceWithKey:item[@"id"] name:item[@"title"] detail:nil]];
+    }
+    UIViewController *picker = SGSourcesPageMakeWithMinimumOnCount(
+        SGL(@"dashboard.quick.customize.title", @"Quick toggles"),
+        SGL(@"dashboard.quick.customize.note", @"Choose and reorder the quick toggle chips shown on the dashboard."),
+        sources,
+        ^NSArray<NSString *> *{ return dashQuickSwitchOrder(); },
+        ^(NSArray<NSString *> *keys) {
+            [NSUserDefaults.standardUserDefaults setObject:keys forKey:SGKeyDashboardQuickSwitches];
+        }, 1);
+    _openPage(picker);
 }
 
 - (void)refreshStats {
@@ -173,14 +290,20 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 - (void)refreshQuickChips {
     for (NSUInteger i = 0; i < _quickButtons.count; i++) {
         NSDictionary *item = _quick[i];
-        BOOL on = SGFlag(item[@"key"], [item[@"on"] boolValue]);
+        NSString *key = item[@"key"];
+        BOOL on = SGFlag(key, [item[@"on"] boolValue]);
+        if ([key isEqualToString:SGKeyLiveActivity] && !SGLiveActivityAllowedByInstall()) on = NO;
         UIButton *button = _quickButtons[i];
+        UIColor *bg = on ? SGGreen() : [UIColor colorWithWhite:1 alpha:0.08];
+        UIColor *fg = on ? SGOnAccent() : [UIColor colorWithWhite:1 alpha:0.78];
         UIButtonConfiguration *look = button.configuration;
-        look.baseBackgroundColor = on ? SGGreen() : [UIColor colorWithWhite:1 alpha:0.08];
-        look.baseForegroundColor = on ? SGOnAccent() : [UIColor colorWithWhite:1 alpha:0.78];
-        look.attributedTitle = [[NSAttributedString alloc] initWithString:item[@"title"]
-            attributes:@{NSFontAttributeName: dashFont(13, UIFontWeightBold, UIFontTextStyleSubheadline)}];
-        button.configuration = look;
+        if (![look.baseBackgroundColor isEqual:bg] || ![look.baseForegroundColor isEqual:fg]) {
+            look.baseBackgroundColor = bg;
+            look.baseForegroundColor = fg;
+            look.attributedTitle = [[NSAttributedString alloc] initWithString:item[@"title"]
+                attributes:@{NSFontAttributeName: dashFont(13, UIFontWeightBold, UIFontTextStyleSubheadline)}];
+            button.configuration = look;
+        }
         button.accessibilityLabel = item[@"title"];
         button.accessibilityValue = on ? SGL(@"common.on", @"On") : SGL(@"common.off", @"Off");
         button.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
@@ -197,7 +320,7 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 
 - (CGSize)sizeThatFits:(CGSize)size {
     CGFloat width = size.width > 0 ? size.width : 350;
-    [self refreshQuickChips];
+    [self rebuildQuickChips];
     return CGSizeMake(width, 8 + [self cardHeightForWidth:width] + 10);
 }
 
@@ -213,8 +336,9 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     _wash.frame = _card.bounds;
 
     _brandTile.frame = CGRectMake(18, 18, 68, 68);
+    _customize.frame = CGRectMake(width - 18 - 34, 18, 34, 34);
     _brandName.font = dashFont(34, UIFontWeightHeavy, UIFontTextStyleTitle1);
-    _brandName.frame = CGRectMake(102, 34, MAX(1, inner - 84), 36);
+    _brandName.frame = CGRectMake(102, 34, MAX(1, width - 102 - 18 - 40), 36);
 
     CGFloat cursor = 104;
     CGFloat statWidth = inner / 3;
@@ -237,9 +361,19 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
     if (index < 0 || (NSUInteger)index >= _quick.count) return;
     dashHaptic();
     NSDictionary *item = _quick[(NSUInteger)index];
-    BOOL on = SGFlag(item[@"key"], [item[@"on"] boolValue]);
-    SGSetEnabled(item[@"key"], !on);
-    SGPrivacySettingChanged(item[@"key"], !on);
+    NSString *key = item[@"key"];
+    BOOL on = SGFlag(key, [item[@"on"] boolValue]);
+    if ([key isEqualToString:SGKeyLiveActivity] && !on && !SGLiveActivityAllowedByInstall()) {
+        SGPresentInformation(SGTopController(), SGL(@"settings.liveactivity.missing.alert.title", @"Live Activity is missing"),
+                             SGL(@"settings.liveactivity.missing.extension.message", @"The lock screen Live Activity is unavailable in this install. App extensions may have been removed during signing or left out of the IPA; LiveContainer also cannot register them. To use Live Activity, keep app extensions when signing and install an IPA that includes them directly, outside LiveContainer. The rest of Taurus still works."));
+        return;
+    }
+    BOOL next = !on;
+    SGSetEnabled(key, next);
+    SGPrivacySettingChanged(key, next);
+    if ([key isEqualToString:SGKeyAutoMix]) SGAutoMixApply(next);
+    else if ([key isEqualToString:SGKeyGameMode]) SGGameModeSettingsChanged();
+    else if ([key isEqualToString:SGKeyLiveActivity]) SGSetLiveActivityEnabled(next);
     [self refreshQuickChips];
     [self refreshStats];
 }
@@ -437,7 +571,7 @@ static CGFloat dashFlow(NSArray<UIView *> *views, CGFloat x0, CGFloat maxWidth, 
 NSArray<SGModRow *> *SGModDashboardRows(NSArray<SGModRow *> *cards, SGModRow *lookRow, NSArray<SGModRow *> *(^allPages)(void), void (^openPage)(UIViewController *)) {
     NSMutableArray<SGModRow *> *rows = [NSMutableArray array];
     SGModRow *hero = [SGModRow new];
-    hero.customView = [[SGModDashboardHeroView alloc] init];
+    hero.customView = [[SGModDashboardHeroView alloc] initWithOpenPage:openPage];
     [rows addObject:hero];
     SGModRow *heading = [SGModRow new];
     heading.customView = [[SGModDashboardHeadingView alloc] initWithFrame:CGRectZero];

@@ -8,14 +8,20 @@ static const int32_t kFillFPS = 24;
 static const int32_t kFillSeconds = 4;
 
 CGImageRef SGFillClipFrame(CGImageRef cover, CGSize size) {
+    if (!cover || !isfinite(size.width) || !isfinite(size.height) || size.width < 1 || size.height < 1) return NULL;
+    size_t coverWidth = CGImageGetWidth(cover), coverHeight = CGImageGetHeight(cover);
     size_t width = (size_t)round(size.width), height = (size_t)round(size.height);
-    if (!cover || !width || !height) return NULL;
+    if (!coverWidth || !coverHeight || !width || !height) return NULL;
 
     CGImageRef backdrop = SGLyricsBackgroundCreate(cover, CGSizeMake(width, height),
         (SGLyricsBackgroundStyle){SGLyricsBackgroundBlur, 0, 34, 0});
     if (!backdrop) return NULL;
 
     CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) {
+        CGImageRelease(backdrop);
+        return NULL;
+    }
     CGContextRef sharpContext = CGBitmapContextCreate(NULL, width, height, 8, width * 4, colorSpace,
         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     if (!sharpContext) {
@@ -24,8 +30,8 @@ CGImageRef SGFillClipFrame(CGImageRef cover, CGSize size) {
         return NULL;
     }
 
-    CGFloat scale = MAX((CGFloat)width / CGImageGetWidth(cover), (CGFloat)height / CGImageGetHeight(cover));
-    CGSize drawn = CGSizeMake(CGImageGetWidth(cover) * scale, CGImageGetHeight(cover) * scale);
+    CGFloat scale = MAX((CGFloat)width / (CGFloat)coverWidth, (CGFloat)height / (CGFloat)coverHeight);
+    CGSize drawn = CGSizeMake((CGFloat)coverWidth * scale, (CGFloat)coverHeight * scale);
     CGContextDrawImage(sharpContext, CGRectMake((width - drawn.width) / 2, (height - drawn.height) / 2, drawn.width, drawn.height), cover);
 
     CGFloat components[] = {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0};
@@ -62,8 +68,9 @@ CGImageRef SGFillClipFrame(CGImageRef cover, CGSize size) {
 }
 
 BOOL SGFillClipWriteFrame(NSURL *file, CGImageRef frame, CGSize size, BOOL (^current)(void)) {
+    if (!file || !frame || !isfinite(size.width) || !isfinite(size.height) || size.width < 1 || size.height < 1) return NO;
     int32_t width = (int32_t)round(size.width), height = (int32_t)round(size.height);
-    if (!file || !frame || width < 1 || height < 1) return NO;
+    if (width < 1 || height < 1) return NO;
 
     NSURL *partial = [file URLByAppendingPathExtension:@"partial"];
     [NSFileManager.defaultManager removeItemAtURL:partial error:nil];
@@ -107,10 +114,10 @@ BOOL SGFillClipWriteFrame(NSURL *file, CGImageRef frame, CGSize size, BOOL (^cur
         if (ok) {
             CVPixelBufferLockBaseAddress(buffer, 0);
             CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)width, (size_t)height,
+            CGContextRef context = colorSpace ? CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), (size_t)width, (size_t)height,
                 8, CVPixelBufferGetBytesPerRow(buffer), colorSpace,
-                kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-            CGColorSpaceRelease(colorSpace);
+                kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little) : NULL;
+            if (colorSpace) CGColorSpaceRelease(colorSpace);
             ok = context != NULL;
             if (context) {
                 CGContextDrawImage(context, CGRectMake(0, 0, width, height), frame);

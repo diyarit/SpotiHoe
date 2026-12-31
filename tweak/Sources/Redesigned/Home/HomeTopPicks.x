@@ -36,8 +36,8 @@ static const CGFloat kCardScaleCap = 1.7;
 static const CGFloat kLargeCard = 200;
 static const CGFloat kFooterTop = 12, kFooterGap = 2;
 // How far under the page's title the large shelf's cards sit, once its heading has gone.
-// The reference's cards start 2pt above the feed's top (110pt on a 393pt phone against the feed's 112).
-static const CGFloat kBandAbove = -2;
+// Leaves clean breathing room below the Home title and the trailing glass pill.
+static const CGFloat kBandAbove = 8;
 // The footer's text, in from the card's edges (the reference's first glyph sits 13.7pt in; a glyph's side bearing
 // is about 1.5).
 static const CGFloat kFooterInset = 12;
@@ -734,19 +734,32 @@ static BOOL styleLargeCard(UIView *card) {
         }
         parts.theirs = theirs;
     }
-    // Spotify's lines in Spotify's order, the first bold and the rest on one line ("Album" over "Name – Artist"
-    // for a card of three). A sponsored card's "Limited ads" is an ad's line and stays out.
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    // Spotify's lines in Spotify's order, with the title always bold on top. On 3-line recommendation cards
+    // Spotify puts a regular-weight kind kicker ("Album", "Single", "EP") above the bold title and artist;
+    // promote the bold title to `lead` and format `second` as "Kind • Artist". Sponsored lines stay out.
+    NSMutableArray<UILabel *> *validLabels = [NSMutableArray array];
     for (UILabel *label in theirs) {
-        if (![label.accessibilityIdentifier containsString:@"SponsoredLabel"]) [lines addObject:label.text];
+        if (![label.accessibilityIdentifier containsString:@"SponsoredLabel"]) [validLabels addObject:label];
     }
-    NSString *lead = lines.firstObject;
-    NSString *second = lines.count > 1 ? [[lines subarrayWithRange:NSMakeRange(1, lines.count - 1)] componentsJoinedByString:@" – "] : nil;
-    // An album's "Album • Kendrick Lamar" under "DAMN." leads with the kind, "DAMN. – Kendrick Lamar" under it.
-    NSRange dot = lines.count > 1 ? [lines[1] rangeOfString:@" • "] : NSMakeRange(NSNotFound, 0);
-    if (dot.location != NSNotFound && dot.location > 0) {
-        lead = [lines[1] substringToIndex:dot.location];
-        second = [NSString stringWithFormat:@"%@ – %@", lines[0], [lines[1] substringFromIndex:NSMaxRange(dot)]];
+    NSString *lead = validLabels.firstObject.text;
+    NSString *second = nil;
+    if (validLabels.count > 1) {
+        BOOL firstBold = (validLabels[0].font.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold) != 0;
+        BOOL secondBold = (validLabels[1].font.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold) != 0;
+        if (!firstBold && secondBold) {
+            lead = validLabels[1].text;
+            if (validLabels.count > 2) {
+                NSMutableArray<NSString *> *rest = [NSMutableArray array];
+                for (NSUInteger i = 2; i < validLabels.count; i++) [rest addObject:validLabels[i].text];
+                second = [NSString stringWithFormat:@"%@ • %@", validLabels[0].text, [rest componentsJoinedByString:@" – "]];
+            } else {
+                second = validLabels[0].text;
+            }
+        } else {
+            NSMutableArray<NSString *> *rest = [NSMutableArray array];
+            for (NSUInteger i = 1; i < validLabels.count; i++) [rest addObject:validLabels[i].text];
+            second = [rest componentsJoinedByString:@" – "];
+        }
     }
     if (![parts.lead.text isEqualToString:lead]) parts.lead.text = lead;
     if (second ? ![parts.second.text isEqualToString:second] : parts.second.text != nil) parts.second.text = second;

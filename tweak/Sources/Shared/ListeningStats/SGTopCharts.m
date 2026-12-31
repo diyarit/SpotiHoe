@@ -105,6 +105,7 @@ typedef struct { int64_t end; NSUInteger index; } SGChartRow;
             entry.detail = _kind == SGChartKindArtists ? nil : play.artist;
             entries[key] = entry;
         }
+        if (!entry.uri.length && [play.uri hasPrefix:@"spotify:track:"]) entry.uri = play.uri;
         entry.plays++;
         entry.ms += play.ms;
     }

@@ -24,6 +24,7 @@ NSString *SGChartKey(SGPlay *play, SGChartKind kind);
 
 @interface SGChartEntry : SGStatEntry
 @property (nonatomic, copy) NSString *key;
+@property (nonatomic, copy) NSString *uri;       // representative spotify:track: URI when available
 @property (nonatomic) NSUInteger rank;           // from 1
 @property (nonatomic) NSUInteger previousRank;   // in the comparison period's top SGChartLength; 0 when New
 @property (nonatomic) NSUInteger run;            // periods in a row in the top SGChartRunTop, this one last; 0 outside it

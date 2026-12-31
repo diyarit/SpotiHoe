@@ -667,13 +667,13 @@ static NSData *replaceStringFields(NSData *body, NSDictionary<NSNumber *, NSStri
 NSData *SGPatchPremiumPlanRow(NSData *body) {
     return replaceStringFields(body, @{
         @3: @"Taurus",
-        @4: @"#FFD2D7",
+        @4: @"#1ED760",
         @18: @"Taurus",
     });
 }
 
 NSData *SGPatchPremiumBadge(NSData *body) {
-    return SGPBSerialize(@[SGPBString(1, @"Taurus"), SGPBVarint(2, 2), SGPBString(3, @"#FFD2D7")]);
+    return SGPBSerialize(@[SGPBString(1, @"Taurus"), SGPBVarint(2, 2), SGPBString(3, @"#1ED760")]);
 }
 
 static NSData *planFeature(NSString *text) {
@@ -688,7 +688,7 @@ NSData *SGPatchPlanOverview(NSData *body) {
             SGPBVarint(2, 2),
             SGPBString(3, @"Taurus"),
             SGPBString(4, @"Taurus"),
-            SGPBString(5, @"#FFD2D7"),
+            SGPBString(5, @"#1ED760"),
             SGPBBytes(20, planFeature(@"Ad-free music listening")),
             SGPBBytes(20, planFeature(@"Play songs in any order")),
             SGPBBytes(20, planFeature(@"Organize your listening queue")),

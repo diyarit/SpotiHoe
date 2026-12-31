@@ -5,7 +5,7 @@
 - (BOOL)eligible { return self.activeDays >= SGRecapActiveDaysNeeded; }
 @end
 @implementation SGRecap
-- (BOOL)eligible { return self.activeDays >= SGRecapActiveDaysNeeded; }
+- (BOOL)eligible { return self.customTitle.length ? self.activeDays >= 1 : self.activeDays >= SGRecapActiveDaysNeeded; }
 @end
 
 static int64_t unixSeconds(NSDate *date) {
@@ -65,21 +65,19 @@ static NSUInteger countNew(NSDictionary<NSString *, SGChartEntry *> *entries, NS
     return count;
 }
 
-SGRecap *SGRecapBuild(NSArray<SGPlay *> *plays, NSDate *date, NSDate *now, NSCalendar *calendar) {
-    NSCalendar *cal = [calendar copy];
-    NSDateInterval *year = SGPeriodInterval(SGStatsPeriodYear, date, cal);
-    if (!year) return nil;
-    int64_t start = unixSeconds(year.startDate), end = unixSeconds(year.endDate);
+static SGRecap *buildRecapInterval(NSArray<SGPlay *> *plays, NSDateInterval *interval, NSDate *now, NSCalendar *cal, BOOL includePeakMonth) {
+    if (!interval) return nil;
+    int64_t start = unixSeconds(interval.startDate), end = unixSeconds(interval.endDate);
     SGRecap *recap = [SGRecap new];
-    recap.year = year;
+    recap.year = interval;
 
     SGChartLog *songs = [[SGChartLog alloc] initWithPlays:plays kind:SGChartKindSongs before:end];
     SGChartLog *artists = [[SGChartLog alloc] initWithPlays:plays kind:SGChartKindArtists before:end];
     SGChartLog *albums = [[SGChartLog alloc] initWithPlays:plays kind:SGChartKindAlbums before:end];
-    NSArray<SGPlay *> *inYear = [songs playsFrom:start to:end];
-    recap.plays = inYear.count;
-    for (SGPlay *play in inYear) recap.ms += play.ms;
-    eachDay(inYear, cal, ^(NSDate *day) { recap.activeDays++; });
+    NSArray<SGPlay *> *inRange = [songs playsFrom:start to:end];
+    recap.plays = inRange.count;
+    for (SGPlay *play in inRange) recap.ms += play.ms;
+    eachDay(inRange, cal, ^(NSDate *day) { recap.activeDays++; });
 
     NSDictionary<NSString *, SGChartEntry *> *songEntries = [songs entriesFrom:start to:end], *artistEntries = [artists entriesFrom:start to:end];
     recap.songs = SGChartRank(songEntries, SGRecapTopLength);
@@ -94,21 +92,23 @@ SGRecap *SGRecapBuild(NSArray<SGPlay *> *plays, NSDate *date, NSDate *now, NSCal
         break;
     }
 
-    // As of the year's last instant, or now while it runs, so the best streak is the year's own.
-    NSDate *last = [year.endDate dateByAddingTimeInterval:-1];
-    SGListeningStreaks *streaks = SGStreaks(inYear, [now compare:last] == NSOrderedAscending ? now : last, cal);
+    // As of the interval's last instant, or now while it runs, so the best streak is the interval's own.
+    NSDate *last = [interval.endDate dateByAddingTimeInterval:-1];
+    SGListeningStreaks *streaks = SGStreaks(inRange, [now compare:last] == NSOrderedAscending ? now : last, cal);
     recap.longestStreak = streaks.best;
     recap.streakStart = streaks.bestStart;
     recap.streakEnd = streaks.bestEnd;
 
-    NSArray<SGStatEntry *> *hours = SGHourlyStatsBetween(inYear, start, end, cal);
+    NSArray<SGStatEntry *> *hours = SGHourlyStatsBetween(inRange, start, end, cal);
     NSInteger hour = peakOf(hours);
     recap.peakHour = hour;
     recap.peakHourMs = hour < 0 ? 0 : hours[(NSUInteger)hour].ms;
-    NSArray<SGStatBucket *> *months = SGPeriodBuckets(inYear, SGStatsPeriodYear, year.startDate, cal);
-    NSInteger month = peakOf(months);
-    recap.peakMonth = month < 0 ? nil : [NSDate dateWithTimeIntervalSince1970:months[(NSUInteger)month].start];
-    recap.peakMonthMs = month < 0 ? 0 : months[(NSUInteger)month].ms;
+    if (includePeakMonth) {
+        NSArray<SGStatBucket *> *months = SGPeriodBuckets(inRange, SGStatsPeriodYear, interval.startDate, cal);
+        NSInteger month = peakOf(months);
+        recap.peakMonth = month < 0 ? nil : [NSDate dateWithTimeIntervalSince1970:months[(NSUInteger)month].start];
+        recap.peakMonthMs = month < 0 ? 0 : months[(NSUInteger)month].ms;
+    }
 
     NSMutableArray<NSNumber *> *cards = [NSMutableArray array];
     if (recap.plays) [cards addObject:@(SGRecapCardTotal)];
@@ -117,9 +117,24 @@ SGRecap *SGRecapBuild(NSArray<SGPlay *> *plays, NSDate *date, NSDate *now, NSCal
     if (recap.albums.count) [cards addObject:@(SGRecapCardAlbums)];
     if (recap.newArtists || recap.newSongs) [cards addObject:@(SGRecapCardDiscoveries)];
     if (recap.activeDays) [cards addObject:@(SGRecapCardDays)];
-    if (recap.peakHourMs && recap.peakMonthMs) [cards addObject:@(SGRecapCardPeak)];
+    if (recap.peakHourMs && (!includePeakMonth || recap.peakMonthMs)) [cards addObject:@(SGRecapCardPeak)];
     recap.cards = cards;
     return recap;
+}
+
+SGRecap *SGRecapBuild(NSArray<SGPlay *> *plays, NSDate *date, NSDate *now, NSCalendar *calendar) {
+    NSCalendar *cal = [calendar copy];
+    return buildRecapInterval(plays, SGPeriodInterval(SGStatsPeriodYear, date, cal), now, cal, YES);
+}
+
+SGRecap *SGRecapBuildRecent(NSArray<SGPlay *> *plays, NSUInteger days, NSDate *now, NSCalendar *calendar) {
+    if (!days || !now) return nil;
+    NSCalendar *cal = [calendar copy];
+    NSDate *today = [cal startOfDayForDate:now];
+    NSDate *start = [cal dateByAddingUnit:NSCalendarUnitDay value:-((NSInteger)days - 1) toDate:today options:0];
+    NSDate *end = [cal dateByAddingUnit:NSCalendarUnitDay value:1 toDate:today options:0];
+    if (!start || !end || [end compare:start] != NSOrderedDescending) return nil;
+    return buildRecapInterval(plays, [[NSDateInterval alloc] initWithStartDate:start endDate:end], now, cal, NO);
 }
 
 SGRecapAnnouncement SGRecapAnnouncementFrom(NSInteger stored) {

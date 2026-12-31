@@ -87,6 +87,9 @@ void SGExportSettings(void) {}
 void SGImportSettings(UIViewController *presenter) {}
 void SGShareDiagnostics(UIViewController *presenter) {}
 void SGAutoMixApply(BOOL on) {}
+void SGGameModeSettingsChanged(void) {}
+void SGSetLiveActivityEnabled(BOOL on) {}
+BOOL SGLiveActivityAllowedByInstall(void) { return YES; }
 void SGLosslessLowerQuality(BOOL lower) {}
 void SGAudioQualitySettingChanged(void) {}
 void SGPrivacySettingChanged(NSString *key, BOOL on) {}

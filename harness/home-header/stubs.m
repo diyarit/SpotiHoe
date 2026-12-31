@@ -58,7 +58,9 @@ void SGRHomeWrappedBannerAttachFromList(UIScrollView *list, UIView *header) {}
 void SGRHomeWrappedBannerProgress(CGFloat progress) {}
 // What HomeCards.x and HomeHeadings.x link against beyond the Kit: no shortcut glass, no shelf named or hidden.
 BOOL SGRHomeShortcutGlass(void) { return NO; }
+BOOL SGRHomeOriginalGlass(void) { return NO; }
 const CGFloat SGRHomeTileRadius = 14;
+const CGFloat SGRHomeOriginalTileRadius = 4;
 NSString *SGRHomeShelfIdentity(UIView *shelf) { return nil; }
 void SGRHomeNoteShelf(NSString *identity) {}
 BOOL SGRHomeShelfHidden(NSString *identity) { return NO; }

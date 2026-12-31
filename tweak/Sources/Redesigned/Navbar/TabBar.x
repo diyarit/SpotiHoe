@@ -546,21 +546,26 @@ static UITabBarItem *itemOfButton(UITabBar *bar, UIView *button) {
 
 // The minimized bar stands for UIKit's Circle variant of the tab glass (48 pt circle, 48 pt item) instead
 // of a one-item Tab Bar platter (62 pt), centred where that platter stood: the row's glass is then relaxed
-// with room around each tab and the now playing card. Expanding restores a split tab's circle at 62 pt; the
-// main bar's row is laid out by UIKit. The temporary circle returning into the row stays 48 pt until it merges.
+// with room around each tab and the now playing card. Scaling via transform instead of mutating platter.bounds
+// avoids triggering iOS 26/27 _UICornerProvider Swift Observation feedback loops inside layoutSubviews.
 static char kMiniCircleKey;
 static const CGFloat kMiniCirclePt = 48;
-static void sizePlatter(UIView *platter, CGFloat side) {
-    CGRect bounds = CGRectMake(0, 0, side, side);
-    if (!CGRectEqualToRect(platter.bounds, bounds)) platter.bounds = bounds;
+static void scalePlatter(UIView *platter, BOOL mini) {
+    CGFloat nativeW = platter.bounds.size.width > 1 ? platter.bounds.size.width : SGRBarApartItemWidthPt;
+    CGFloat nativeH = platter.bounds.size.height > 1 ? platter.bounds.size.height : SGRBarApartItemWidthPt;
+    CGFloat sx = mini ? (kMiniCirclePt / nativeW) : 1.0;
+    CGFloat sy = mini ? (kMiniCirclePt / nativeH) : 1.0;
+    CGAffineTransform target = mini ? CGAffineTransformMakeScale(sx, sy) : CGAffineTransformIdentity;
+    if (!CGAffineTransformEqualToTransform(platter.transform, target)) platter.transform = target;
+    CGAffineTransform inv = mini ? CGAffineTransformMakeScale(1.0 / sx, 1.0 / sy) : CGAffineTransformIdentity;
     for (UIView *content in platter.subviews) {
         if (![NSStringFromClass(content.class) containsString:@"ContentView"]) continue;
-        if (!CGRectEqualToRect(content.frame, platter.bounds)) content.frame = platter.bounds;
-        CGRect button = CGRectInset(content.bounds, 4, 4);
-        for (UIView *control in content.subviews)
-            if ([control isKindOfClass:UIControl.class] && !CGRectEqualToRect(control.frame, button)) control.frame = button;
+        for (UIView *control in content.subviews) {
+            if ([control isKindOfClass:UIControl.class] && !CGAffineTransformEqualToTransform(control.transform, inv)) {
+                control.transform = inv;
+            }
+        }
     }
-    [platter setNeedsLayout];
 }
 static void adjustPlatter(SGRSystemTabBar *bar) {
     if (!bar) return;
@@ -575,20 +580,17 @@ static void adjustPlatter(SGRSystemTabBar *bar) {
         if (!objc_getAssociatedObject(bar, &kMiniCircleKey)) return;
         if (bar == sg_returningBar) return;
         objc_setAssociatedObject(bar, &kMiniCircleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        // A split tab's apart circle is restored at once so its spring target is the 62 pt expanded platter.
+        scalePlatter(platter, NO);
         if (single) {
-            sizePlatter(platter, SGRBarApartItemWidthPt);
             CGPoint center = CGPointMake(CGRectGetMidX(bar.bounds), SGRBarApartItemWidthPt / 2);
-            if (!CGPointEqualToPoint(platter.center, center)) platter.center = center;
+            if (fabs(platter.center.x - center.x) > 0.5 || fabs(platter.center.y - center.y) > 0.5) platter.center = center;
         }
-        [bar setNeedsLayout];
-        if (bar.window) [bar layoutIfNeeded];
         return;
     }
     objc_setAssociatedObject(bar, &kMiniCircleKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    sizePlatter(platter, kMiniCirclePt);
+    scalePlatter(platter, YES);
     CGPoint center = CGPointMake(CGRectGetMidX(bar.bounds), SGRBarApartItemWidthPt / 2);
-    if (!CGPointEqualToPoint(platter.center, center)) platter.center = center;
+    if (fabs(platter.center.x - center.x) > 0.5 || fabs(platter.center.y - center.y) > 0.5) platter.center = center;
 }
 
 @implementation SGRSystemTabBar

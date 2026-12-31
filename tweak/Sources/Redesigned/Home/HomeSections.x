@@ -326,6 +326,8 @@ static BOOL sectionDrops(UICollectionViewCompositionalLayout *layout, NSInteger 
 }
 
 // `layout` gives the layout once it is made. Hidden content has no estimated items to recreate.
+// CollectionViewCore rejects absoluteDimension:0 as an invalid dimension (future hard assert), so
+// use a tiny positive height here and zero/hide the resulting layout attributes below.
 static UICollectionViewCompositionalLayoutSectionProvider withoutDroppedSections(UICollectionViewCompositionalLayoutSectionProvider inner,
                                                                                UICollectionViewCompositionalLayout *(^layout)(void)) {
     return ^NSCollectionLayoutSection *(NSInteger section, id<NSCollectionLayoutEnvironment> environment) {
@@ -333,7 +335,7 @@ static UICollectionViewCompositionalLayoutSectionProvider withoutDroppedSections
         if (sectionDrops(owner, section)) {
             NSCollectionLayoutSize *size = [NSCollectionLayoutSize
                 sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1]
-                heightDimension:[NSCollectionLayoutDimension absoluteDimension:0]];
+                heightDimension:[NSCollectionLayoutDimension absoluteDimension:0.001]];
             return [NSCollectionLayoutSection sectionWithGroup:
                 [NSCollectionLayoutGroup verticalGroupWithLayoutSize:size subitems:@[[NSCollectionLayoutItem itemWithLayoutSize:size]]]];
         }
@@ -341,11 +343,21 @@ static UICollectionViewCompositionalLayoutSectionProvider withoutDroppedSections
     };
 }
 
+static UICollectionViewLayoutAttributes *collapsedDropAttributes(UICollectionViewLayoutAttributes *attributes) {
+    UICollectionViewLayoutAttributes *copy = [attributes copy];
+    CGRect frame = copy.frame;
+    frame.size.height = 0;
+    copy.frame = frame;
+    copy.hidden = YES;
+    return copy;
+}
+
 %hook UICollectionViewCompositionalLayout
 - (UICollectionViewLayoutAttributes *)layoutAttributesForItemAtIndexPath:(NSIndexPath *)path {
     UICollectionViewLayoutAttributes *attributes = %orig;
-    if (attributes || !sectionDrops(self, path.section)) return attributes;
-    // UIKit can omit even a standard item when its entire group has zero extent.
+    if (!sectionDrops(self, path.section)) return attributes;
+    if (attributes) return collapsedDropAttributes(attributes);
+    // UIKit can omit even a standard item when its entire group has near-zero extent.
     // Diffable transitions still query it by index path, outside the visible rect.
     UICollectionView *list = ((UICollectionViewLayout *)self).collectionView;
     if (path.section >= list.numberOfSections || path.item >= [list numberOfItemsInSection:path.section]) return nil;
@@ -353,6 +365,18 @@ static UICollectionViewCompositionalLayoutSectionProvider withoutDroppedSections
     attributes.frame = CGRectMake(0, 0, list.bounds.size.width, 0);
     attributes.hidden = YES;
     return attributes;
+}
+- (NSArray<UICollectionViewLayoutAttributes *> *)layoutAttributesForElementsInRect:(CGRect)rect {
+    NSArray<UICollectionViewLayoutAttributes *> *all = %orig;
+    if (!all.count) return all;
+    NSMutableArray<UICollectionViewLayoutAttributes *> *adjusted = nil;
+    for (NSUInteger i = 0; i < all.count; i++) {
+        UICollectionViewLayoutAttributes *attr = all[i];
+        if (!sectionDrops(self, attr.indexPath.section)) continue;
+        if (!adjusted) adjusted = [all mutableCopy];
+        adjusted[i] = collapsedDropAttributes(attr);
+    }
+    return adjusted ?: all;
 }
 - (instancetype)initWithSectionProvider:(UICollectionViewCompositionalLayoutSectionProvider)provider
                           configuration:(UICollectionViewCompositionalLayoutConfiguration *)configuration {

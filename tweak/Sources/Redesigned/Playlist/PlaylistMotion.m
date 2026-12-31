@@ -62,6 +62,7 @@ static char kMotionControllerKey;
     _layer = [AVPlayerLayer layer];
     _layer.videoGravity = AVLayerVideoGravityResizeAspectFill;
     _layer.hidden = YES;
+    _layer.opacity = 0;
     [picture.superview.layer addSublayer:_layer];
 
     __weak SGRPlaylistMotionController *weakSelf = self;
@@ -102,6 +103,8 @@ static char kMotionControllerKey;
     if (_changeObserver) [NSNotificationCenter.defaultCenter removeObserver:_changeObserver];
     for (id observer in _lifecycleObservers) [NSNotificationCenter.defaultCenter removeObserver:observer];
     [_player pause];
+    _layer.player = nil;
+    [_layer removeFromSuperlayer];
 }
 
 - (void)setPlaylistContext:(NSString *)playlistURI {
@@ -147,11 +150,23 @@ static char kMotionControllerKey;
 
 - (void)clearMotion {
     _generation++;
+    BOOL wasVisible = _layer && !_layer.hidden && _layer.opacity > 0;
     [_player pause];
     _layer.player = nil;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [_layer removeAnimationForKey:@"sgr_motionFade"];
+    _layer.opacity = 0;
     _layer.hidden = YES;
+    [CATransaction commit];
     _looper = nil;
     _player = nil;
+    if (wasVisible && self.picture.window) {
+        CATransition *fade = [CATransition animation];
+        fade.type = kCATransitionFade;
+        fade.duration = 0.25;
+        [self.picture.layer addAnimation:fade forKey:@"sgr_motionFade"];
+    }
     if (self.hero) SGRPlaylistHeroClearMotionPoster(self.hero);
 }
 
@@ -165,6 +180,9 @@ static char kMotionControllerKey;
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:file];
     AVQueuePlayer *player = [AVQueuePlayer queuePlayerWithItems:@[]];
     if (!item || !player) return;
+    player.muted = YES;
+    player.preventsDisplaySleepDuringVideoPlayback = NO;
+    player.automaticallyWaitsToMinimizeStalling = NO;
     _player = player;
     _looper = [AVPlayerLooper playerLooperWithPlayer:player templateItem:item];
     _layer.player = player;
@@ -176,8 +194,24 @@ static char kMotionControllerKey;
             if (strongSelf && generation == strongSelf->_generation) [strongSelf clearMotion];
             return;
         }
+        if (strongSelf.picture.window) {
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.25;
+            [strongSelf.picture.layer addAnimation:fade forKey:@"sgr_motionFade"];
+        }
         SGRPlaylistHeroSetMotionPoster(strongSelf.hero, poster);
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         strongSelf->_layer.hidden = NO;
+        strongSelf->_layer.opacity = 1;
+        [CATransaction commit];
+        CABasicAnimation *reveal = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        reveal.fromValue = @0;
+        reveal.toValue = @1;
+        reveal.duration = 0.25;
+        reveal.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [strongSelf->_layer addAnimation:reveal forKey:@"sgr_motionFade"];
         [strongSelf->_player play];
         SGLog(@"playlist motion: replacing cover with %@", file.lastPathComponent);
     });

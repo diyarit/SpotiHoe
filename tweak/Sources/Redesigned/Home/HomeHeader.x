@@ -27,7 +27,6 @@
 #import "Redesigned/Player/Player.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Home.h"
-#import "HomeWrapped.h"
 #import "Redesigned/ContextMenu/SGRDropdownController.h"
 
 // Tries at finding the tab's name before settling for the English one: a miss walks the window.
@@ -1290,10 +1289,6 @@ static void insetHomeBottom(UIScrollView *feed) {
 static void followScroll(UIScrollView *scroll) {
     insetHomeBottom(scroll);
     if (SGBelowiOS26()) insetFeed(scroll);
-    if (sg_header && scroll) {
-        CGFloat progress = MAX(0, MIN(1, (scroll.contentOffset.y + scroll.adjustedContentInset.top) / 48.0));
-        SGRHomeWrappedBannerProgress(progress);
-    }
     UILabel *title = sg_header ? objc_getAssociatedObject(sg_header, &kTitleKey) : nil;
     if (!title || !scroll) return;
     CGFloat scrolled = MAX(0, scroll.contentOffset.y + scroll.adjustedContentInset.top), faded = MAX(1, title.bounds.size.height);
@@ -1372,7 +1367,6 @@ static void shapeEdge(UIScrollView *feed) {
 // does.
 static void followFeed(UIScrollView *feed) {
     SGRHomeTitleFollower *old = objc_getAssociatedObject(sg_feed, &kFollowerKey);
-    if (sg_header && feed) SGRHomeWrappedBannerAttachFromList(feed, sg_header);
     if (sg_feed != feed && old) {
         old.observing = NO;
         objc_setAssociatedObject(sg_feed, &kFollowerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1559,7 +1553,6 @@ static void layoutHeader(UIViewController *page) {
     if (![title.font isEqual:font]) title.font = font;
     placeRow(header, stack, face, title);
     reconcileHome(view);
-    SGRHomeWrappedBannerAttach(page, header);
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
