@@ -6,6 +6,7 @@
 #import "Core/SGCore.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Pixie/PixieDownloads.h"
+#import "Shared/Player/PlayerState.h"
 #import "Downloads.h"
 
 NSNotificationName const SGDownloadsDidChangeNotification = @"spotihoe.downloads.changed";
@@ -57,6 +58,8 @@ NSString *SGDownloadsEngineVersion(void) {
     NSDictionary *(*report)(void) = SGDownloadsSymbol("SAPTrackDownloadReport");
     id value = report ? report()[@"pixie_build"] : nil;
     if ([value isKindOfClass:NSString.class] && [value length]) return value;
+    BOOL (*backupPatched)(void) = SGDownloadsSymbol("SAPOfflineBackupPatched");
+    if (backupPatched && backupPatched()) return @"Pixie 1.5";
     return SGDownloadsAvailable() ? @"Pixie 1.4" : nil;
 }
 
@@ -65,7 +68,13 @@ NSString *SGDownloadsUnavailableReason(void) {
     return [NSString stringWithFormat:SGL(@"settings.downloads.unavailable.reason", @"The Pixie companion (SpotifyAudioProbe.dylib) is missing or could not load for Spotify %@. Install an IPA built with Pixie, or tap Reload downloads engine."), version];
 }
 
+static void SGDownloadsSyncPlayer(void) {
+    void (*reg)(id, id) = SGDownloadsSymbol("SAPRegisterCurrentPlayer");
+    if (reg) reg(SGPlayer() ?: SGPlayerInstance(), SGPlayerState());
+}
+
 void SGDownloadsDownloadCurrentTrack(void) {
+    SGDownloadsSyncPlayer();
     void (*fn)(void (^)(NSString *)) = SGDownloadsSymbol("SAPDownloadCurrentTrack");
     if (fn) {
         Class cls = SGDownloadsActionsClass();
@@ -79,6 +88,7 @@ void SGDownloadsDownloadCurrentTrack(void) {
 }
 
 void SGDownloadsDownloadCurrentAlbum(void) {
+    SGDownloadsSyncPlayer();
     Class cls = SGDownloadsActionsClass();
     SEL perform = sel_registerName("perform:");
     if (cls && [cls respondsToSelector:perform]) {
@@ -90,6 +100,7 @@ void SGDownloadsDownloadCurrentAlbum(void) {
 }
 
 void SGDownloadsCheckCurrentTrack(void) {
+    SGDownloadsSyncPlayer();
     Class cls = SGDownloadsActionsClass();
     SEL perform = sel_registerName("perform:");
     if (cls && [cls respondsToSelector:perform]) {

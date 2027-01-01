@@ -8,7 +8,7 @@
 static const char *const hardMarkers[] = {
     "spotify:ad:", "ad-formats", "advertisement", "brand-ad", "sponsored", "marquee", "promoted", "home-ads",
     "adsproduct", "leavebehind", "leave-behind", "premium-upsell", "premium_upsell", "premiumupsell",
-    "referralsupsellcard",
+    "referralsupsellcard", "aet.spotify.com", "open.spotify.com/ad/",
 };
 static const char *const intentMarkers[] = {
     "upsell", "upgrade", "subscribe", "premium", "promo", "promotion", "marketing", "offer",
@@ -45,19 +45,38 @@ static BOOL adSection(NSData *section) {
 
 NSData *SGStripFeed(NSData *body) {
     NSMutableArray<SGPBField *> *fields = SGPBParse(body);
+    if (!fields.count) return nil;
     SGPBField *container = fields.firstObject;
-    if (container.number != 1 || container.wire != 2) return nil;
-    NSMutableArray<SGPBField *> *sections = SGPBParse(container.payload);
-    if (!sections) return nil;
-    NSMutableArray<SGPBField *> *kept = [NSMutableArray array];
-    for (SGPBField *section in sections) {
-        if (section.number != 1 || section.wire != 2) return nil;
-        SGAdBlockSawOne(@"Feed sections");
-        if (adSection(section.payload)) SGAdBlockCountOne(@"Feed sections");
-        else [kept addObject:section];
+    if (container.number == 1 && container.wire == 2) {
+        NSMutableArray<SGPBField *> *sections = SGPBParse(container.payload);
+        BOOL standardLayout = sections.count > 0;
+        for (SGPBField *section in sections) {
+            if (section.number != 1 || section.wire != 2) { standardLayout = NO; break; }
+        }
+        if (standardLayout) {
+            NSMutableArray<SGPBField *> *kept = [NSMutableArray array];
+            for (SGPBField *section in sections) {
+                SGAdBlockSawOne(@"Feed sections");
+                if (adSection(section.payload)) SGAdBlockCountOne(@"Feed sections");
+                else [kept addObject:section];
+            }
+            if (kept.count == sections.count) return nil;
+            SGLog(@"dropped %lu of %lu feed sections", (unsigned long)(sections.count - kept.count), (unsigned long)sections.count);
+            container.payload = SGPBSerialize(kept);
+            return SGPBSerialize(fields);
+        }
     }
-    if (kept.count == sections.count) return nil;
-    SGLog(@"dropped %lu of %lu feed sections", (unsigned long)(sections.count - kept.count), (unsigned long)sections.count);
-    container.payload = SGPBSerialize(kept);
-    return SGPBSerialize(fields);
+    // Wire-level fallback for scrollsita or flat repeated-section feeds.
+    NSMutableArray<SGPBField *> *keptTop = [NSMutableArray array];
+    NSUInteger dropped = 0;
+    for (SGPBField *field in fields) {
+        if (field.wire == 2 && field.payload.length >= 24) {
+            SGAdBlockSawOne(@"Feed sections");
+            if (adSection(field.payload)) { SGAdBlockCountOne(@"Feed sections"); dropped++; continue; }
+        }
+        [keptTop addObject:field];
+    }
+    if (!dropped) return nil;
+    SGLog(@"dropped %lu of %lu top-level feed sections", (unsigned long)dropped, (unsigned long)fields.count);
+    return SGPBSerialize(keptTop);
 }

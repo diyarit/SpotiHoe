@@ -9,7 +9,9 @@
 //   old action fires NOTHING and still-available native pill regains prior visibility/interaction/accessibility.
 // - SGVideoSwitchHidden() == YES: switch pill suppressed in Redesigned portrait, NO title icon mounts;
 //   in Native look VideoSwitch.x detaches it only when SGVideoSwitchHidden() == YES.
-// - Non-target pills (Full Episode, Lyrics switch, Speaker chip, Audiobook, PiP, Skip Ad) are NEVER suppressed.
+// - Non-target pills (Full Episode, Speaker chip, Audiobook, PiP, Skip Ad) are NEVER suppressed.
+// - Spotify's lyrics switch pill is suppressed in the redesign: its own lyrics layer is hidden, and the
+//   footer's lyrics glyph opens the mod's lyrics.
 // - With lyric line OFF or ON (no synced lyrics), cover fills strip (SGRPlayerEmptyStripIn(host)) ONLY while
 //   nothing else paints in FloatingElementsUnit.
 #import <UIKit/UIKit.h>
@@ -611,7 +613,8 @@ static void runChecks(void) {
     [videoBtn sendActionsForControlEvents:UIControlEventTouchUpInside];
     check(switchCtrl.fires == 1, [NSString stringWithFormat:@"one tap fires switch control once (got %lu)", (unsigned long)switchCtrl.fires]);
 
-    // 4. Non-target pills (Full Episode, Lyrics switch) are NEVER suppressed and prevent empty-strip fill.
+    // 4. Non-target pills (Full Episode) are NEVER suppressed and prevent empty-strip fill; the lyrics switch
+    // is suppressed like the video switch so it does not leave a dead pill in the redesigned player.
     UIView *coverColumn = [[UIView alloc] initWithFrame:CGRectMake(24, 110, 345, 345)];
     _TtC35CreativeWorkCommons_CoverArtTiltKit16CoverArtTiltView *coverTilt =
         [[_TtC35CreativeWorkCommons_CoverArtTiltKit16CoverArtTiltView alloc] initWithFrame:CGRectMake(13, 0, 319, 319)];
@@ -638,16 +641,16 @@ static void runChecks(void) {
     lyricsSwitch.accessibilityIdentifier = @"lyrics-npv-switch-button";
     [floating.view addSubview:lyricsSwitch];
     [floating viewDidLayoutSubviews];
-    check(lyricsSwitch.alpha == 1 && isRestoredFromMask(lyricsSwitch) && sg_emptyStripHost == nil,
-          @"Lyrics switch pill is never suppressed and prevents strip fill");
+    check(lyricsSwitch.alpha == 1 && isSuppressedByMask(lyricsSwitch) && sg_emptyStripHost == npv.view,
+          @"Lyrics switch pill is suppressed and the strip fills");
     if (!wantLyricLine) {
         check(sg_reservedSide == 0,
-              @"lyric-line OFF with visible Lyrics switch pill and no preview must not reserve full column");
+              @"lyric-line OFF with suppressed Lyrics switch pill and no preview must not reserve full column");
     }
     [lyricsSwitch removeFromSuperview];
 
     [floating viewDidLayoutSubviews];
-    check(sg_emptyStripHost == npv.view, @"once non-target pills leave, empty strip fills again");
+    check(sg_emptyStripHost == npv.view, @"after pills leave, empty strip fills again");
     if (!wantLyricLine) {
         _TtC22Lyrics_NPVContainerKit19LyricsContainerView *preview =
             [[_TtC22Lyrics_NPVContainerKit19LyricsContainerView alloc] initWithFrame:CGRectMake(0, 281, 345, 64)];

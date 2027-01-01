@@ -21,6 +21,7 @@ static NSString *const adFlags[] = {
     @"ios-feature-instreamads.enable_podcast_creator_sponsorship_npv",
     @"ios-feature-instreamads.enable_podcast_sponsorship_static_cta_title",
     @"ios-adsplatform-elementimpl.enpv_display_v2_enabled",
+    @"ios-feature-adssponsoredcontext.enable_sponsored_playlist_horizontal_video",
 };
 
 static NSString *const upsellFlags[] = {
@@ -53,6 +54,11 @@ static NSString *const upsellFlags[] = {
     @"ios-premiumvalue.enable_premium_value_search",
     @"ios-reinventfree-timecapupsellpage-impl.migrate_skip_next_upsell",
     @"ios-feature-freeondemand.migrate_download_upsell",
+    // 9.2.6 live promo/paid-banner surfaces.
+    @"ios-home-evopage-impl.enable_video_promo_recsplanation_header_in_main_feed",
+    @"ios-feature-gatedcontent.npv_paid_podcast_banner_enabled",
+    @"ios-multisongcontent-configuration.is_shuffle_upsell_enabled_for_multi_song_tracks",
+    @"ios-multisongcontent-configuration.is_skip_limit_upsell_enabled_for_multi_song_tracks",
 };
 
 // More of what Hide ads sets, by value: the ad features off, their guards and Skip buttons pinned on, and the
@@ -140,7 +146,7 @@ __attribute__((constructor)) static void registerForcer(void) {
 
 static NSString *const kCounts = @"spotihoe.adblock.counts";
 static NSString *const labels[] = {
-    @"Ad services", @"Upsell services", @"Popups", @"Page components", @"Feed sections", @"Requests", @"Config rewrites",
+    @"Ad services", @"Upsell services", @"Popups", @"Page components", @"Feed sections", @"Requests", @"Config rewrites", @"Session guards",
 };
 // Made once per label: the hooks count on every request and page component.
 static NSString *checkedKey(NSString *label) {

@@ -308,6 +308,7 @@ static void watchLineChip(CALayer *root) {
 #pragma mark - FloatingElementsUnit suppression (Redesigned sole writer)
 
 static NSString *const kChaptersIdentifier = @"nowplaying-npv-entity-segments-navigation-button";
+static NSString *const kLyricsSwitchIdentifier = @"lyrics-npv-switch-button";
 static NSString *const kContentVideoSurfaceID = @"now-playing-view";
 static const CGFloat kVideoSwitchMinLiveAlpha = 0.5;
 static const CGFloat kFloatingMinVisibleAlpha = 0.01;
@@ -750,7 +751,8 @@ static BOOL reconcileFloatingControls(UIView *host) {
 
     for (UIView *v in [sg_suppressedFloating.allObjects copy]) {
         SGRFloatingSuppressedState *state = objc_getAssociatedObject(v, &kFloatingSuppressKey);
-        BOOL isHideSwitch = hideSwitch && [state.suppressedIdentifier isEqualToString:SGVideoSwitchIdentifier];
+        BOOL isHideSwitch = [state.suppressedIdentifier isEqualToString:kLyricsSwitchIdentifier]
+            || (hideSwitch && [state.suppressedIdentifier isEqualToString:SGVideoSwitchIdentifier]);
         BOOL attachedTarget = state && attached && v.window == unit.window && [v isDescendantOfView:unit]
             && [v.accessibilityIdentifier isEqualToString:state.suppressedIdentifier];
         BOOL nativelyVisible = !v.hidden && floatingControlAlphaLive(v.alpha, state.suppressedIdentifier) && !CGRectIsEmpty(v.bounds);
@@ -781,6 +783,7 @@ static BOOL reconcileFloatingControls(UIView *host) {
     BOOL mountedVideoSwitch = NO;
     UIView *switchView = findFloatingByID(unit, SGVideoSwitchIdentifier, 0);
     UIView *chaptersView = findFloatingByID(unit, kChaptersIdentifier, 0);
+    UIView *lyricsSwitchView = findFloatingByID(unit, kLyricsSwitchIdentifier, 0);
 
     // SGVideoSwitchHidden() applies in all Redesigned presentations (including iPad and landscape),
     // keeping any attached switch control masked even if Spotify temporarily sets alpha=0 or hidden=YES.
@@ -818,8 +821,14 @@ static BOOL reconcileFloatingControls(UIView *host) {
         restoreFloatingView(chaptersView);
     }
 
+    // Spotify's lyrics pill toggles its own lyrics layer, which the redesign hides; the footer glyph opens ours.
+    if (lyricsSwitchView) {
+        suppressFloatingView(lyricsSwitchView, kLyricsSwitchIdentifier, unit);
+        suppressedAny = YES;
+    }
+
     for (UIView *v in [sg_suppressedFloating.allObjects copy]) {
-        if (v != switchView && v != chaptersCtrl) restoreFloatingView(v);
+        if (v != switchView && v != chaptersCtrl && v != lyricsSwitchView) restoreFloatingView(v);
     }
 
     watchVideoSurfaces(host, mountedVideoSwitch);
@@ -847,7 +856,8 @@ static CALayer *floatingWatchRootFor(UIView *host) {
     UIView *unit = resolveLiveFloatingUnit(host);
     if (!floatingUnitAttached(host, unit)) return nil;
     SGRLyricLineView *line = SGRPlayerLyricLineOn() ? objc_getAssociatedObject(host, &kLineKey) : nil;
-    BOOL needsSuppressionWatch = eligibleForFloatingSuppression(host, unit) || SGVideoSwitchHidden();
+    BOOL needsSuppressionWatch = eligibleForFloatingSuppression(host, unit) || SGVideoSwitchHidden()
+        || findFloatingByID(unit, kLyricsSwitchIdentifier, 0) != nil;
     BOOL needsLyricWatch = SGRPlayerLyricLineOn() && line.running;
     return (needsSuppressionWatch || needsLyricWatch) ? unit.layer : nil;
 }

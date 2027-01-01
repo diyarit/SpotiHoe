@@ -5,10 +5,15 @@
 NSDictionary *SAPCurrentExportTrack(void) {
     NSCAssert(NSThread.isMainThread,@"Read the bound player on the main thread");
     SAPInstallTrackDownloader();
-    id track=SAPTransportObject(SAPTransportObject(SAPTransportPlayer(),@"state"),@"track");
+    id track=SAPTransportObject(SAPTransportCurrentPlayerState(),@"track");
     id value=SAPTransportObject(track,@"URI"),album=SAPTransportObject(track,@"albumURI");
     NSString *uri=[value isKindOfClass:NSURL.class]?[value absoluteString]:[value isKindOfClass:NSString.class]?value:nil;
     NSString *albumURI=[album isKindOfClass:NSURL.class]?[album absoluteString]:[album isKindOfClass:NSString.class]?album:nil;
+    if(!([albumURI hasPrefix:@"spotify:album:"]&&albumURI.length==36)) {
+        id metadata=SAPTransportObject(track,@"metadata");
+        id metaAlbum=[metadata isKindOfClass:NSDictionary.class]?metadata[@"album_uri"]:nil;
+        if([metaAlbum isKindOfClass:NSString.class])albumURI=metaAlbum;
+    }
     NSMutableDictionary *result=[NSMutableDictionary dictionary];
     if([uri hasPrefix:@"spotify:track:"]&&uri.length==36)result[@"uri"]=uri;
     if([albumURI hasPrefix:@"spotify:album:"]&&albumURI.length==36)result[@"album_uri"]=albumURI;

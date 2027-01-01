@@ -207,7 +207,12 @@ void SGAutoMixRefreshTransition(void) {
 
     NSString *ddFrom = nil, *ddTo = nil;
     double ddOutStart = 0, ddOutEnd = 0, ddInStart = 0, ddInEnd = 0;
-    if (derivedNative) {
+    BOOL engineMatches = sg_engineOverride && fromURI.length && toURI.length &&
+        [sg_engineOverride.fromURI isEqualToString:fromURI] &&
+        [sg_engineOverride.toURI isEqualToString:toURI];
+    if (engineMatches && sg_engineOverride.kind == SGTransitionKindSpotifyAutomix && sg_engineOverride.timesKnown) {
+        facts = sg_engineOverride;
+    } else if (derivedNative) {
         facts = derivedNative;
     } else if (fromURI.length && toURI.length &&
         SGAutoMixDualDeckCurrentWindow(&ddFrom, &ddTo, &ddOutStart, &ddOutEnd, &ddInStart, &ddInEnd) &&
@@ -219,9 +224,7 @@ void SGAutoMixRefreshTransition(void) {
                                                      outEnd:ddOutEnd
                                                     inStart:ddInStart
                                                       inEnd:ddInEnd];
-    } else if (sg_engineOverride && fromURI.length && toURI.length &&
-               [sg_engineOverride.fromURI isEqualToString:fromURI] &&
-               [sg_engineOverride.toURI isEqualToString:toURI]) {
+    } else if (engineMatches) {
         facts = sg_engineOverride;
     } else if (localEligible) {
         NSDictionary *from = metadata(track, sg_from), *to = metadata(next, sg_to);

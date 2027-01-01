@@ -723,6 +723,26 @@ static void bindPlayerHost(void) {
 }
 %end
 
+// The band Spotify draws a playing music video in when it takes the artwork's place. The cover cell is hidden
+// while the video shows, so the lyrics layout uses the visible surface's frame when there is no cover tilt.
+static CGRect videoBandIn(UIView *host) {
+    if (!host) return CGRectNull;
+    __block CGRect band = CGRectNull;
+    SGForEachView(host, ^(UIView *view) {
+        if (!CGRectIsNull(band) || !SGClassNamed(view.class, @"SPTVideoSurfaceImpl") || !view.window) return;
+        if (view.bounds.size.width < 120 || view.bounds.size.height < 120) return;
+        for (UIView *v = view; v && v != host; v = v.superview) {
+            if (v.hidden || v.alpha < 0.01) return;
+        }
+        band = [host convertRect:view.bounds fromView:view];
+    });
+    return band;
+}
+
+CGRect SGRPlayerVideoAreaIn(UIView *host) {
+    return showingTilt() ? CGRectNull : videoBandIn(host);
+}
+
 CGRect SGRPlayerCoverFrameIn(UIView *host) {
     UIView *tilt = showingTilt();
     UIView *cover = coverIn(tilt);

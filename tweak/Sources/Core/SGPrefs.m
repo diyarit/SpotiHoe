@@ -69,39 +69,61 @@ static id stored(NSString *key) {
     return value;
 }
 
+// SpotiHoe's recommended setup: unset switches that make the tweak worth installing, on for a fresh
+// install and after a preference is added later. An explicit off still wins, and Reset all settings
+// (SGKeyStock) keeps its promise of stock Spotify until each switch is asked for again.
+static BOOL recommendedDefault(NSString *key) {
+    static NSSet<NSString *> *keys;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        keys = [NSSet setWithObjects:
+            @"spotihoe.adblock.ads", @"spotihoe.adblock.upsells", @"spotihoe.adblock.premium",
+            @"spotihoe.trueShuffle", @"spotihoe.sponsorblock.enabled",
+            @"spotihoe.liveActivity", @"spotihoe.automix", @"spotihoe.automix.show-progress",
+            @"spotihoe.automix.show-queue", @"spotihoe.automix.artwork",
+            @"spotihoe.lockScreenLyrics", @"spotihoe.lyrics.pip", nil];
+    });
+    return [keys containsObject:key];
+}
+
+static BOOL stockDefault(NSUInteger generation) {
+    os_unfair_lock_lock(&memoLock);
+    id stock = memo[SGKeyStock];
+    os_unfair_lock_unlock(&memoLock);
+    if (stock) return stock == NSNull.null ? YES : ![stock boolValue];
+    stock = readScalar(SGKeyStock);
+    publishScalar(SGKeyStock, stock, generation);
+    return ![stock boolValue];
+}
+
 BOOL SGFlag(NSString *key, BOOL fallback) {
     ensureMemo();
     os_unfair_lock_lock(&memoLock);
     id value = memo[key];
-    id stock = (value == NSNull.null && fallback) ? memo[SGKeyStock] : nil;
     NSUInteger generation = memoGeneration;
     os_unfair_lock_unlock(&memoLock);
 
     if (value) {
         if (value != NSNull.null) return [value boolValue];
-        if (!fallback) return NO;
-        if (stock) return stock == NSNull.null ? YES : ![stock boolValue];
-        stock = readScalar(SGKeyStock);
-        publishScalar(SGKeyStock, stock, generation);
-        return ![stock boolValue];
+        if (!fallback && !recommendedDefault(key)) return NO;
+        return stockDefault(generation);
     }
 
     value = readScalar(key);
-    if (value || !fallback) {
+    if (value) {
         publishScalar(key, value, generation);
-        return value ? [value boolValue] : NO;
+        return [value boolValue];
+    }
+    if (!fallback && !recommendedDefault(key)) {
+        publishScalar(key, value, generation);
+        return NO;
     }
 
     os_unfair_lock_lock(&memoLock);
     if (generation == memoGeneration) memo[key] = NSNull.null;
-    stock = memo[SGKeyStock];
     generation = memoGeneration;
     os_unfair_lock_unlock(&memoLock);
-    if (stock) return stock == NSNull.null ? YES : ![stock boolValue];
-
-    stock = readScalar(SGKeyStock);
-    publishScalar(SGKeyStock, stock, generation);
-    return ![stock boolValue];
+    return stockDefault(generation);
 }
 
 BOOL SGEnabled(NSString *key) {

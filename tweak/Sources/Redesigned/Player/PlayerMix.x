@@ -189,8 +189,8 @@ static void reconcile(BOOL report) {
         sg_latest.restartable = NO;
         sg_latest.evidenceSequence = 0;
     }
-    if (changedOccurrence || report || rate != sg_clock.rate || validDuration != sg_clock.durationValid ||
-        (validDuration && duration != sg_clock.duration)) {
+    BOOL durationChanged = (validDuration != sg_clock.durationValid) || (validDuration && duration != sg_clock.duration);
+    if (changedOccurrence || report || rate != sg_clock.rate || durationChanged) {
         sg_clock.durationValid = validDuration;
         if (validDuration) sg_clock.duration = duration;
         sg_clock.position = position;
@@ -232,6 +232,7 @@ static void reconcile(BOOL report) {
         changed = YES;
     }
     if (changed) bandsChanged();
+    else if (durationChanged) layOutSliders();
     if (distinct) acceptStageReport();
     stageFollows();
 }
@@ -372,7 +373,16 @@ void SGRPlayerMixSliderLaidOut(UISlider *slider, BOOL fullPlayer) {
     bands.end = end;
     bands.track = track;
     bands.reversed = reversed;
-    placeBand(bands.outgoing, start, end, track, reversed, outgoing ? facts.outStart : 0, outgoing ? facts.outEnd : 0, duration);
+    double outFrom = outgoing ? facts.outStart : 0;
+    double outTo = outgoing ? facts.outEnd : 0;
+    // Spotify's core AutomixAuto shrinks state.duration to outStart; anchor the overlap to the bar's end
+    // so the outgoing transition indicator stays visible instead of collapsing to zero width.
+    if (outgoing && duration > 0 && outTo > outFrom && outFrom >= duration - 0.05) {
+        double overlap = outTo - outFrom;
+        outFrom = MAX(0, duration - overlap);
+        outTo = duration;
+    }
+    placeBand(bands.outgoing, start, end, track, reversed, outFrom, outTo, duration);
     placeBand(bands.incoming, start, end, track, reversed, arrived.inStart, arrived.inEnd, duration);
 }
 
@@ -722,7 +732,8 @@ static BOOL mixIsInactive(void) {
 }
 
 - (void)readTracks:(SPTPlayerState *)state {
-    BOOL timedBlend = _plan.kind == SGTransitionKindCrossfade || _plan.kind == SGTransitionKindDualDeck || _plan.kind == SGTransitionKindEchoOut;
+    BOOL timedBlend = _plan.kind == SGTransitionKindCrossfade || _plan.kind == SGTransitionKindDualDeck
+        || _plan.kind == SGTransitionKindEchoOut || (_plan.kind == SGTransitionKindSpotifyAutomix && _plan.timesKnown);
     if (!sg_artworkOn || !_plan.timesKnown || !timedBlend) return;
     SPTPlayerTrack *incoming = nil;
     if (_occurrence == _watchOccurrence && SGRMixTrackIs(state.track, _plan.fromURI, _plan.fromUID)) {
@@ -805,7 +816,8 @@ static BOOL mixIsInactive(void) {
 }
 
 - (void)adopt:(SGTransitionFacts *)facts {
-    BOOL timedBlend = facts.kind == SGTransitionKindCrossfade || facts.kind == SGTransitionKindDualDeck || facts.kind == SGTransitionKindEchoOut;
+    BOOL timedBlend = facts.kind == SGTransitionKindCrossfade || facts.kind == SGTransitionKindDualDeck
+        || facts.kind == SGTransitionKindEchoOut || (facts.kind == SGTransitionKindSpotifyAutomix && facts.timesKnown);
     BOOL usable = sg_artworkOn && timedBlend && facts.timesKnown && facts.outEnd > facts.outStart && facts.inEnd > facts.inStart;
     if (playing(facts.fromURI, facts.fromUID) && _watchOccurrence != _occurrence) {
         _watchOccurrence = _occurrence;

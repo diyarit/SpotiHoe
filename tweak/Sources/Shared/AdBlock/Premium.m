@@ -12,6 +12,7 @@
 #import "Shared/Downloads/Downloads.h"
 #import "AdBlock.h"
 #import "Protobuf.h"
+#include <string.h>
 
 #pragma mark - account attributes
 
@@ -29,55 +30,59 @@ static NSString *oneYearFromNow(void) {
 // A string goes in as one, a number as a bool. The newer keys (product, ad frequencies, logout guards) follow
 // EeveeSpotifyReincarnated's Premium attribute policy (GPL-3.0).
 static NSDictionary<NSString *, id> *forcedAttributes(void) {
-    NSString *yearOn = oneYearFromNow();
-    NSDictionary<NSString *, id> *attributes = @{
-        @"ads": @NO,
-        @"ab-ad-player-targeting": @"0",
-        @"allow-advertising-id-transmission": @NO,
-        @"restrict-advertising-id-transmission": @YES,
-        @"can_use_superbird": @YES,
-        @"enable-crossfade-product-state": @"1",
-        @"enable-gapless-product-state": @"1",
-        @"catalogue": @"premium",
-        @"product": @"premium",
-        @"financial-product": @"pr:premium,tc:0",
-        @"is-eligible-premium-unboxing": @YES,
-        @"name": @"Spotify Premium",
-        @"nft-disabled": @"1",
-        @"on-demand": @YES,
-        @"payments-initial-campaign": @"default",
-        @"player-license": @"premium",
-        @"player-license-v2": @"premium",
-        @"product-expiry": yearOn,
-        @"shuffle-eligible": @YES,
-        @"streaming-rules": @"",
-        @"subscription-enddate": yearOn,
-        @"type": @"premium",
-        @"unrestricted": @YES,
-        @"high-bitrate": @YES,
-        @"loudness-levels": @"1:-5.0,0.0,3.0:-2.0",
-        @"pick-and-shuffle": @NO,
-        @"mixing-tools": @"EDIT",
-        @"supports_playlist_mixing": @YES,
-        @"your-library-tags": @YES,
-        @"libspotify": @YES,
-        @"mobile": @YES,
-        @"audio-ad-frequency": @"0",
-        @"video-ad-frequency": @"0",
-        @"ad-formats": @"",
-        @"shuffle": @"0",
-        @"shuffle-mode": @"0",
-        @"forced_logout": @"",
-        @"forced_logout_abroad_since": @"",
-        @"force_logout": @"",
-        @"logout_required": @"0",
-        @"session_invalidated": @"0",
-    };
+    static NSDictionary<NSString *, id> *attributes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *yearOn = oneYearFromNow();
+        attributes = @{
+            @"ads": @NO,
+            @"ab-ad-player-targeting": @"0",
+            @"allow-advertising-id-transmission": @NO,
+            @"restrict-advertising-id-transmission": @YES,
+            @"can_use_superbird": @YES,
+            @"enable-crossfade-product-state": @"1",
+            @"enable-gapless-product-state": @"1",
+            @"catalogue": @"premium",
+            @"product": @"premium",
+            @"financial-product": @"pr:premium,tc:0",
+            @"is-eligible-premium-unboxing": @YES,
+            @"name": @"Spotify Premium",
+            @"nft-disabled": @"1",
+            @"on-demand": @YES,
+            @"payments-initial-campaign": @"default",
+            @"player-license": @"premium",
+            @"player-license-v2": @"premium",
+            @"product-expiry": yearOn,
+            @"shuffle-eligible": @YES,
+            @"streaming-rules": @"",
+            @"subscription-enddate": yearOn,
+            @"type": @"premium",
+            @"unrestricted": @YES,
+            @"high-bitrate": @YES,
+            @"loudness-levels": @"1:-5.0,0.0,3.0:-2.0",
+            @"pick-and-shuffle": @NO,
+            @"mixing-tools": @"EDIT",
+            @"supports_playlist_mixing": @YES,
+            @"your-library-tags": @YES,
+            @"libspotify": @YES,
+            @"mobile": @YES,
+            @"audio-ad-frequency": @"0",
+            @"video-ad-frequency": @"0",
+            @"ad-formats": @"",
+            @"shuffle": @"0",
+            @"shuffle-mode": @"0",
+            @"forced_logout": @"",
+            @"forced_logout_abroad_since": @"",
+            @"force_logout": @"",
+            @"logout_required": @"0",
+            @"session_invalidated": @"0",
+        };
+    });
     return attributes;
 }
 
 // Direct product-state getter fallback from EeveeSpotifyReincarnated's EeveePremiumForce (GPL-3.0), used only
-// when Spoof Premium is on. A core that keeps a cached Free attribute response still sees Premium here.
+// when Spoof Premium is on. Aligned with forcedAttributes() so a cached Free response still sees Premium here.
 NSDictionary<NSString *, NSString *> *SGPremiumProductStateValues(void) {
     if (!SGHidden(SGKeyFakePremium)) return nil;
     static NSDictionary<NSString *, NSString *> *values;
@@ -106,6 +111,14 @@ NSDictionary<NSString *, NSString *> *SGPremiumProductStateValues(void) {
             @"tracks-in-collection-enabled": @"1",
             @"is-eligible-premium-unboxing": @"1",
             @"can_use_superbird": @"1",
+            @"enable-crossfade-product-state": @"1",
+            @"enable-gapless-product-state": @"1",
+            @"loudness-levels": @"1:-5.0,0.0,3.0:-2.0",
+            @"mixing-tools": @"EDIT",
+            @"supports_playlist_mixing": @"1",
+            @"your-library-tags": @"1",
+            @"libspotify": @"1",
+            @"mobile": @"1",
             @"manager": @"1",
             @"nft-disabled": @"1",
             @"streaming-rules": @"",
@@ -155,9 +168,29 @@ static SGPBField *attributeEntry(NSString *key, id value) {
     return SGPBBytes(1, SGPBSerialize(@[SGPBString(1, key), SGPBBytes(2, SGPBSerialize(@[attribute]))]));
 }
 
+// Records the raw server account attributes before the Spoof Premium rewrite for the diagnostics page.
+static void captureRawAccountAttributes(NSArray<SGPBField *> *fields) {
+    NSMutableDictionary<NSString *, NSString *> *raw = [NSMutableDictionary dictionary];
+    for (SGPBField *field in fields) {
+        if (field.number != 1 || field.wire != 2) continue;
+        NSArray<SGPBField *> *entry = SGPBParse(field.payload);
+        NSString *key = SGPBText(SGPBFirst(entry, 1));
+        if (![key isKindOfClass:NSString.class]) continue;
+        if (![key isEqualToString:@"type"] && ![key isEqualToString:@"product"]
+            && ![key isEqualToString:@"catalogue"] && ![key isEqualToString:@"ads"]) continue;
+        SGPBField *wrapped = SGPBFirst(entry, 2);
+        NSArray<SGPBField *> *attribute = wrapped.wire == 2 ? SGPBParse(wrapped.payload) : nil;
+        SGPBField *string = SGPBFirst(attribute, 4), *boolean = SGPBFirst(attribute, 2);
+        if (string.wire == 2) raw[key] = SGPBText(string) ?: @"";
+        else if (boolean.wire == 0) raw[key] = boolean.varint ? @"1" : @"0";
+    }
+    if (raw.count) SGAccountDiagCaptureRawAccount(raw[@"product"], raw[@"catalogue"], raw[@"type"], raw[@"ads"]);
+}
+
 static NSData *patchAttributes(NSData *response) {
     NSMutableArray<SGPBField *> *fields = SGPBParse(response);
     if (!fields) return nil;
+    captureRawAccountAttributes(fields);
     NSDictionary<NSString *, id> *forced = forcedAttributes();
     NSMutableArray<SGPBField *> *out = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
@@ -488,12 +521,130 @@ static const SGRule rules[] = {
     {"core-restrictions", "enable_music_video_premium_check", SGRuleForce, NO, NULL},
     {"ios-feature-nowplaying", "floating_music_videos_unit_enabled", SGRuleForce, YES, NULL},
     {"ios-musicvideos-relatedvideopage-impl", "npv_music_video_enabled", SGRuleForce, YES, NULL},
+    // Missing upstream ad/upsell/queue rules & live 9.2.6 upsell/promo/trial flags.
+    {"core-player", "enable_queue_expiration", SGRuleForce, NO, NULL},
+    {"ios-feature-search", "social_proof_plays_in_search_enabled", SGRuleSet, NO, NULL},
+    {"ios-feature-search", "social_proof_playlist_enabled", SGRuleSet, NO, NULL},
+    {"ios-feature-search", "video_carousel_section_enabled", SGRuleSet, NO, NULL},
+    {"ios-feature-search", "watch_feed_section_enabled", SGRuleSet, NO, NULL},
+    {"ios-feature-nowplaying-modes", "video_first_skip_limit_upsell", SGRuleForce, NO, NULL},
+    {"ios-feature-premium-destination-badge", "badge_enabled", SGRuleForce, NO, NULL},
+    {"ios-account-common", "premium_plans_entry_point_row_enabled", SGRuleForce, NO, NULL},
+    {"ios-account-common", "premium_referrals_settings_item_enabled", SGRuleForce, NO, NULL},
+    {"ios-reinventfree-controllerui-impl", "route_search_upsell_to_track_selected", SGRuleForce, NO, NULL},
+    {"ios-reinventfree-timecapupsellpage-impl", "track_selected_artwork_enabled", SGRuleForce, NO, NULL},
+    {"ios-settings-rootpage-impl", "use_compact_upsell", SGRuleForce, NO, NULL},
+    {"ios-feature-live", "campaign_promo_card_v2_enabled", SGRuleSet, NO, NULL},
+    {"ios-home-evopage-impl", "sponsorship_label_enabled", SGRuleSet, NO, NULL},
+    {"ios-recents-datasource-impl", "recents_sponsorship_label_enabled", SGRuleSet, NO, NULL},
+    {"ios-feature-ondemandtrial", "enable_call_trials_facade", SGRuleSet, NO, NULL},
+    {"ios-feature-contextualshuffle", "is_enabled_for_on_demand_trial", SGRuleSet, NO, NULL},
+    // Live 9.2.6 ad/upsell/promo flags that survived the cohort scan (or were only cleared by Hide upsells).
+    {"ios-feature-nowplaying-modes", "video_first_shuffle_upsell_enabled", SGRuleForce, NO, NULL},
+    {"ios-reinventfree-contextualupsellpremiumpromo-impl", "is_promo_checkout_link_enabled", SGRuleForce, NO, NULL},
+    {"ios-nowplaying-scroll-impl", "membership_upsell_banner_in_about_card_enabled", SGRuleForce, NO, NULL},
+    {"ios-reinventfree-timecapupsellpage-impl", "migrate_skip_next_upsell", SGRuleForce, NO, NULL},
+    {"ios-feature-freeondemand", "migrate_download_upsell", SGRuleForce, NO, NULL},
+    {"ios-system-available-plans-page", "checkout_linkout_enabled", SGRuleForce, NO, NULL},
+    {"ios-system-available-plans-page", "checkout_linkout_in_external_browser", SGRuleForce, NO, NULL},
+    {"ios-premiumvalue", "enable_premium_value", SGRuleForce, NO, NULL},
+    {"ios-premiumvalue", "enable_premium_value_search", SGRuleForce, NO, NULL},
+    {"ios-home-evopage-impl", "enable_video_promo_recsplanation_header_in_main_feed", SGRuleForce, NO, NULL},
+    {"ios-home-evopage-impl", "video_brand_ads_tagline_and_logo_enabled", SGRuleForce, NO, NULL},
+    {"ios-feature-gatedcontent", "npv_paid_podcast_banner_enabled", SGRuleForce, NO, NULL},
+    {"ios-feature-adsbase", "enable_ads_connect_state_observer", SGRuleForce, NO, NULL},
+    {"ios-feature-adsbase", "enable_minimal_preroll_management", SGRuleForce, NO, NULL},
+    {"ios-feature-nowplaying", "keep_fullscreen_during_video_ads", SGRuleForce, NO, NULL},
+    {"ios-feature-adssponsoredcontext", "enable_sponsored_playlist_horizontal_video", SGRuleForce, NO, NULL},
+    {"ios-jam-adsdisclaimersheetpage-impl", "ads_disclaimer_sheet_enabled", SGRuleForce, NO, NULL},
+    {"ios-reinventfree-adunlockeligibility-impl", "ad_unlocked_on_demand_enabled", SGRuleForce, NO, NULL},
+    {"ios-multisongcontent-configuration", "is_shuffle_upsell_enabled_for_multi_song_tracks", SGRuleForce, NO, NULL},
+    {"ios-multisongcontent-configuration", "is_skip_limit_upsell_enabled_for_multi_song_tracks", SGRuleForce, NO, NULL},
+    // Verified 9.2.6 client feature unlocks: SongDNA suite.
+    {"ios-songdna-featureproperties", "is_song_dna_enabled", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "is_contributor_sheet_enabled", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "enable_sample_chain", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "enable_search", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "enable_auto_create_playlist", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "enable_go_to_blend_playlist", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "enable_go_to_covers_playlist", SGRuleForce, YES, NULL},
+    {"ios-songdna-featureproperties", "sharing_enabled", SGRuleForce, YES, NULL},
+    {"ios-lyrics-credits", "songdna_chip_enabled", SGRuleForce, YES, NULL},
+    {"ios-lyrics-credits", "songdna_credits_enabled", SGRuleForce, YES, NULL},
+    {"ios-listuxplatformconsumers-songdnacoversplaylistplugins-impl", "covers_playlist_plugins_enabled", SGRuleForce, YES, NULL},
+    // Verified 9.2.6 client feature unlocks: Music Videos UI.
+    {"ios-creator-impl", "is_video_tab_enabled", SGRuleForce, YES, NULL},
+    {"ios-creativeworkcommons-retrievalrow-impl", "track_video_indicator_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-lyrics-npvelements", "enable_music_videos_lyrics", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying-modes", "audio_switch_button_animated_for_music_videos", SGRuleForce, YES, NULL},
+    {"ios-discovery-previewelement-impl", "full_length_music_video_and_tentpole_enabled", SGRuleForce, YES, NULL},
+    // Verified 9.2.6 client feature unlocks: AutoMix / Mixing & Zephyr UI.
+    {"ios-feature-nowplaying-elements", "mixing_play_button", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying", "mixing_transition_view_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-canvas", "mixing_transition_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-queue", "is_mixing_metadata_enabled", SGRuleForce, YES, NULL},
+    {"ios-playlistcuration-mats", "automix_track_order_context_menu_enabled", SGRuleForce, YES, NULL},
+    {"ios-zephyr", "enabled", SGRuleForce, YES, NULL},
+    {"ios-zephyr", "sync_lyrics_enabled", SGRuleForce, YES, NULL},
+    {"ios-zephyr", "track_context_menu_enabled", SGRuleForce, YES, NULL},
+    // Verified 9.2.6 client feature unlocks: AI DJ interactivity.
+    {"ios-endless-aidjinteractivity-impl", "enable_mic_permission_dialog_pause", SGRuleForce, YES, NULL},
+    {"ios-endless-aidjinteractivityutilities", "enable_bluetooth_voice_input", SGRuleForce, YES, NULL},
+    {"ios-endless-aidjinteractivitycontainerpage-impl", "enable_ack_commentary", SGRuleForce, YES, NULL},
+    {"ios-endless-djmusic-impl", "enable_url_interceptor_for_dj_music", SGRuleForce, YES, NULL},
+    {"ios-endless-djmusic-impl", "npv_dj_button_martini_enabled", SGRuleForce, YES, NULL},
+    // Verified 9.2.6 client feature unlocks: Queue, Recents, Smart Shuffle & Downloads UI.
+    {"ios-recents-page-impl", "swipe_to_queue_enabled", SGRuleForce, YES, NULL},
+    {"ios-smartshuffle-npvscrollrecscard-impl", "npv_scroll_card_enabled", SGRuleForce, YES, NULL},
+    {"ios-system-smartshuffle", "preserve_state_in_jams", SGRuleForce, YES, NULL},
+    {"ios-feature-yourlibaryx", "download_center_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-lyrics", "lyrics_offline_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-lyrics", "lyrics_entry_point_enabled", SGRuleForce, YES, NULL},
+    // Rest of the verified 9.2.6 client features from the account-state review: playlist mixing / Instant Mix,
+    // extra music-video UI, and shuffle quality flags.
+    {"ios-playlistmixing-createmenuitemimpl", "create_new_mixed_playlist_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "instant_mix_section_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "optimized_instant_mix_section_enabled", SGRuleForce, YES, NULL},
+    {"core-connect-feature", "supports_playlist_mixing", SGRuleForce, YES, NULL},
+    {"core-automix", "use_backend_auto_transition", SGRuleForce, YES, NULL},
+    {"core-automix", "auto_transition_allow_octave_bpm_correction", SGRuleForce, YES, NULL},
+    {"core-automix", "auto_transition_use_beats_hash_for_validation", SGRuleForce, YES, NULL},
+    {"core-automix", "auto_transition_use_corrected_segment_bounds", SGRuleForce, YES, NULL},
+    {"core-automix", "auto_transition_use_curve_overrides", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "track_videos_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "video_interceptor_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "video_indicator_track_enabled", SGRuleForce, YES, NULL},
+    {"ios-subscriptionmanagement-videosettingspage-impl", "enable_music_videos_toggle", SGRuleForce, YES, NULL},
+    {"ios-feature-lockscreen", "show_video_indicator_mv", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying", "video_interceptor", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying-elements", "video_interceptor_switcher", SGRuleForce, YES, NULL},
+    {"ios-feature-readalong", "video_interceptor_enabled", SGRuleForce, YES, NULL},
+    {"ios-creator-impl", "is_unmapped_music_videos_section_enabled", SGRuleForce, YES, NULL},
+    {"core-player", "enable_artist_separation_shuffle_scorer", SGRuleForce, YES, NULL},
+    {"core-player", "enable_artist_separation_shuffle_scorer_for_all", SGRuleForce, YES, NULL},
+    {"core-player", "enable_shuffle_played_tracks_order", SGRuleForce, YES, NULL},
+    {"core-player", "enable_shuffle_uri_deduplication", SGRuleForce, YES, NULL},
+    {"ios-system-smartshuffle", "third_party_playlist_support", SGRuleForce, YES, NULL},
+    {"ios-freeshuffle-recommendations-impl", "smart_shuffle_lens_enabled", SGRuleForce, YES, NULL},
+    // Music video playback: interceptor, free-tier deeplink and artist video surfaces.
+    {"ios-musicvideos-interceptor-impl", "play_command_interceptor_enabled", SGRuleForce, YES, NULL},
+    {"ios-musicvideos-musicvideoplaylistimpl", "enable_interceptor_on_video_rows", SGRuleForce, YES, NULL},
+    {"ios-feature-freetierartist", "music_video_deeplink_on_free_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-freetierartist", "music_video_deeplink_wait_for_current_track_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-freetierartist", "unmapped_music_video_deeplink_enabled", SGRuleForce, YES, NULL},
+    {"ios-creator-impl", "is_categorized_video_list_enabled", SGRuleForce, YES, NULL},
+    {"ios-creator-impl", "is_categorized_video_shelves_enabled", SGRuleForce, YES, NULL},
+    {"ios-creator-impl", "is_hero_video_enabled", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying", "video_optionality_switch_button", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying", "keep_video_expanded_when_intercepted", SGRuleForce, YES, NULL},
+    {"ios-feature-nowplaying-modes", "video_optionality_switch_button", SGRuleForce, YES, NULL},
+    {"ios-feature-search", "tentpole_music_videos_enabled", SGRuleForce, YES, NULL},
 };
 static const size_t ruleCount = sizeof(rules) / sizeof(rules[0]);
 
-static BOOL ruleMatches(const SGRule *rule, NSString *scope, NSString *name) {
-    if (rule->scope && ![scope isEqualToString:@(rule->scope)]) return NO;
-    return !rule->name || [name isEqualToString:@(rule->name)];
+static BOOL ruleMatches(const SGRule *rule, const char *scope, const char *name) {
+    if (rule->scope && strcmp(scope, rule->scope) != 0) return NO;
+    return !rule->name || strcmp(name, rule->name) == 0;
 }
 
 // A false BoolValue is an empty message, as protobuf writes it.
@@ -534,6 +685,15 @@ static void keepLiveConfiguration(NSArray<SGPBField *> *fields) {
     }
     NSURL *folder = SGDataRoot(NSCachesDirectory);
     if (!folder) return;
+    static NSString *lastWritten;
+    static dispatch_once_t lockOnce;
+    static NSLock *writeLock;
+    dispatch_once(&lockOnce, ^{ writeLock = [NSLock new]; });
+    [writeLock lock];
+    BOOL changed = !lastWritten || ![lastWritten isEqualToString:text];
+    if (changed) lastWritten = [text copy];
+    [writeLock unlock];
+    if (!changed) return;
     [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
     [text writeToURL:[folder URLByAppendingPathComponent:@"live-config.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
@@ -571,9 +731,10 @@ static NSData *patchConfiguration(NSData *configuration) {
             continue;
         }
         NSString *scope = SGPBText(SGPBFirst(parts, 1)) ?: @"", *name = SGPBText(SGPBFirst(parts, 2)) ?: @"";
+        const char *scopeC = scope.UTF8String ?: "", *nameC = name.UTF8String ?: "";
         BOOL removed = NO;
         for (size_t i = 0; i < ruleCount && !removed; i++) {
-            if (!ruleMatches(&rules[i], scope, name)) continue;
+            if (!ruleMatches(&rules[i], scopeC, nameC)) continue;
             switch (rules[i].kind) {
                 case SGRuleRemove: removed = YES; break;
                 case SGRuleSet:
@@ -643,6 +804,27 @@ NSData *SGPatchRemoteConfiguration(NSData *body) {
     });
 }
 
+NSData *SGForceRemoteBool(NSData *body, NSString *scope, NSString *name) {
+    return SGPBEdit(body, @[@1], ^NSData *(NSData *configuration) {
+        NSMutableArray<SGPBField *> *fields = SGPBParse(configuration);
+        if (!fields) return nil;
+        BOOL found = NO;
+        for (SGPBField *field in fields) {
+            NSMutableArray<SGPBField *> *value = field.number == 3 && field.wire == 2 ? SGPBParse(field.payload) : nil;
+            NSArray<SGPBField *> *parts = SGPBFirst(value, 1) ? SGPBParse(SGPBFirst(value, 1).payload) : nil;
+            if (![SGPBText(SGPBFirst(parts, 1)) isEqualToString:scope] || ![SGPBText(SGPBFirst(parts, 2)) isEqualToString:name]) continue;
+            setValue(value, SGPBBytes(3, boolValue(YES)));
+            field.payload = SGPBSerialize(value);
+            found = YES;
+        }
+        if (!found) {
+            NSData *identifier = SGPBSerialize(@[SGPBString(1, scope), SGPBString(2, name)]);
+            [fields addObject:SGPBBytes(3, SGPBSerialize(@[SGPBBytes(1, identifier), SGPBBytes(3, boolValue(YES))]))];
+        }
+        return SGPBSerialize(fields);
+    });
+}
+
 #pragma mark - Premium plan surfaces
 
 // Spotify's "Your plan" endpoints are not part of the account attributes. Left alone they keep drawing the
@@ -664,40 +846,64 @@ static NSData *replaceStringFields(NSData *body, NSDictionary<NSNumber *, NSStri
     return SGPBSerialize(fields);
 }
 
+static NSString *planSurfaceName(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    // Matches Shared/PlanLabel/PlanLabel.h (SGPlanLabelModeCustom == 1).
+    if ([defaults integerForKey:@"spotihoe.planLabel.mode"] == 1) {
+        NSString *custom = [defaults stringForKey:@"spotihoe.planLabel.text"];
+        if ([custom isKindOfClass:NSString.class]) {
+            custom = [custom stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (custom.length) return custom;
+        }
+    }
+    return @"Taurus";
+}
+
+static NSString *planSurfaceColorHex(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults integerForKey:@"spotihoe.planLabel.mode"] == 1) {
+        NSNumber *rgb = [defaults objectForKey:@"spotihoe.planLabel.color"];
+        if ([rgb isKindOfClass:NSNumber.class] && rgb.integerValue >= 0 && rgb.integerValue <= 0xFFFFFF) {
+            return [NSString stringWithFormat:@"#%06lX", (long)rgb.integerValue];
+        }
+    }
+    return @"#1ED760";
+}
+
 NSData *SGPatchPremiumPlanRow(NSData *body) {
+    NSString *name = planSurfaceName();
     return replaceStringFields(body, @{
-        @3: @"Taurus",
-        @4: @"#1ED760",
-        @18: @"Taurus",
+        @3: name,
+        @4: planSurfaceColorHex(),
+        @18: name,
     });
 }
 
 NSData *SGPatchPremiumBadge(NSData *body) {
-    return SGPBSerialize(@[SGPBString(1, @"Taurus"), SGPBVarint(2, 2), SGPBString(3, @"#1ED760")]);
+    (void)body;
+    return SGPBSerialize(@[SGPBString(1, planSurfaceName()), SGPBVarint(2, 2), SGPBString(3, planSurfaceColorHex())]);
 }
 
 static NSData *planFeature(NSString *text) {
-    return SGPBSerialize(@[SGPBVarint(1, 1), SGPBString(2, text), SGPBString(4, @"#1ED760")]);
+    return SGPBSerialize(@[SGPBVarint(1, 1), SGPBString(2, text), SGPBString(4, planSurfaceColorHex())]);
 }
 
 NSData *SGPatchPlanOverview(NSData *body) {
-    static NSData *overview;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSData *subscription = SGPBSerialize(@[
-            SGPBVarint(2, 2),
-            SGPBString(3, @"Taurus"),
-            SGPBString(4, @"Taurus"),
-            SGPBString(5, @"#1ED760"),
-            SGPBBytes(20, planFeature(@"Ad-free music listening")),
-            SGPBBytes(20, planFeature(@"Play songs in any order")),
-            SGPBBytes(20, planFeature(@"Organize your listening queue")),
-        ]);
-        NSData *notice = SGPBSerialize(@[
-            SGPBString(1, @"Taurus applies patches to unlock certain Premium features. It's free."),
-            SGPBVarint(7, 2),
-        ]);
-        overview = SGPBSerialize(@[SGPBBytes(1, subscription), SGPBBytes(2, notice)]);
-    });
-    return overview;
+    (void)body;
+    NSString *name = planSurfaceName();
+    NSString *color = planSurfaceColorHex();
+    NSData *subscription = SGPBSerialize(@[
+        SGPBVarint(2, 2),
+        SGPBString(3, name),
+        SGPBString(4, name),
+        SGPBString(5, color),
+        SGPBBytes(20, planFeature(@"Ad-free music listening")),
+        SGPBBytes(20, planFeature(@"Play songs in any order")),
+        SGPBBytes(20, planFeature(@"Organize your listening queue")),
+    ]);
+    NSData *notice = SGPBSerialize(@[
+        SGPBString(1, [NSString stringWithFormat:@"%@ applies patches to unlock certain Premium features. It's free.", name]),
+        SGPBVarint(7, 2),
+    ]);
+    return SGPBSerialize(@[SGPBBytes(1, subscription), SGPBBytes(2, notice)]);
 }

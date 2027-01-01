@@ -238,8 +238,8 @@ static SGRPagePreview *artistPreview(NSDictionary<NSString *, NSString *> *names
         // As ArtistHeader.x asks: the switch, and Apple Music among the animated artwork's sources.
         state[SGRKeyArtistMotion] = @(SGEnabled(SGRKeyArtistMotion) && SGMotionAppleMusicOn());
         state[SGRKeyArtistApplePhoto] = @(SGHidden(SGRKeyArtistApplePhoto));
-        state[SGRKeyArtistHideVideos] = @(SGEnabled(SGRKeyArtistHideVideos));
-        state[SGRKeyArtistHideTabs] = @(SGEnabled(SGRKeyArtistHideTabs));
+        state[SGRKeyArtistHideVideos] = @(SGFlag(SGRKeyArtistHideVideos, NO));
+        state[SGRKeyArtistHideTabs] = @(SGFlag(SGRKeyArtistHideTabs, NO));
         state[SGRKeyArtistHidePick] = @(SGHidden(SGRKeyArtistHidePick));
         state[SGRKeyArtistHideCountdown] = @(SGHidden(SGRKeyArtistHideCountdown));
         state[SGRKeyArtistHideAbout] = @(SGHidden(SGRKeyArtistHideAbout));
@@ -283,8 +283,8 @@ UIViewController *SGRArtistSettingsPage(void) {
         SGOptionRow(SGL(@"settings.artist.apple_photo.title", @"Apple Music artist photo"), nil, SGRKeyArtistApplePhoto),
     ];
     NSArray<SGModRow *> *hide = @[
-        SGSwitchRow(SGL(@"settings.artist.hide.videos.title", @"Videos"), SGL(@"settings.artist.hide.videos.subtitle", @"In the Music list, and in the Video tab"), SGRKeyArtistHideVideos),
-        SGSwitchRow(SGL(@"settings.artist.hide.tabs.title", @"Music, Video and Merch tabs"), SGL(@"settings.artist.hide.tabs.subtitle", @"Without them the Music list is the page"), SGRKeyArtistHideTabs),
+        SGHideRow(SGL(@"settings.artist.hide.videos.title", @"Videos"), SGL(@"settings.artist.hide.videos.subtitle", @"In the Music list, and in the Video tab"), SGRKeyArtistHideVideos),
+        SGHideRow(SGL(@"settings.artist.hide.tabs.title", @"Music, Video and Merch tabs"), SGL(@"settings.artist.hide.tabs.subtitle", @"Without them the Music list is the page"), SGRKeyArtistHideTabs),
         SGHideRow(SGL(@"settings.artist.hide.pick.title", @"Artist pick"), nil, SGRKeyArtistHidePick),
         SGHideRow(SGL(@"settings.artist.hide.countdown.title", @"Release countdown"), SGL(@"settings.artist.hide.countdown.subtitle", @"The pre-save of an upcoming release"), SGRKeyArtistHideCountdown),
         SGHideRow(SGL(@"settings.artist.hide.about.title", @"About"), nil, SGRKeyArtistHideAbout),
@@ -324,7 +324,7 @@ UIViewController *SGRArtistSettingsPage(void) {
                        SGL(@"settings.artist.cut_out_play.footer", @"The triangle is cut out of the button.")),
         SGSection(SGL(@"settings.artist.header.header", @"Header"), header),
         SGNotedSection(SGL(@"settings.artist.hide_on_page.header", @"Hide on an artist's page"), hide,
-                       SGL(@"settings.artist.hide_on_page.footer", @"Videos and the tabs start hidden; switch one off to show it. The rest start shown.")),
+                       SGL(@"settings.artist.hide_on_page.footer", @"Videos and the tabs start shown; switch one on to hide it. The rest start shown.")),
         SGNotedSection(SGL(@"settings.artist.releases.header", @"Releases"), @[hiddenReleases],
                        SGL(@"settings.artist.hidden_releases.note", @"Touch and hold a release on an artist’s page to hide it from that artist’s page and Show all list. Spotify itself is not changed.")),
     ]);

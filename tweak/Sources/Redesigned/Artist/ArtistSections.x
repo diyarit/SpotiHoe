@@ -564,7 +564,7 @@ static UICollectionViewLayoutAttributes *dropCell(UICollectionViewCell *cell, UI
 
 %ctor {
     if (!SGRedesignedUI()) return;
-    hidden[SGRArtistCellVideos] = SGEnabled(SGRKeyArtistHideVideos);
+    hidden[SGRArtistCellVideos] = SGFlag(SGRKeyArtistHideVideos, NO);
     hidden[SGRArtistCellPick] = SGHidden(SGRKeyArtistHidePick);
     hidden[SGRArtistCellCountdown] = SGHidden(SGRKeyArtistHideCountdown);
     hidden[SGRArtistCellAbout] = SGHidden(SGRKeyArtistHideAbout);

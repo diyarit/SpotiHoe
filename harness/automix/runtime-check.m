@@ -942,6 +942,30 @@ int main(void) {
         SGAutoMixPlayerStateChanged(g_state);
         check(!SGAppleAutoMixCoreSkipHeld(), @"a handoff at the end of the song keeps the mix");
 
+        // Natural playthrough from position 0 without intermediate state changes must not false-trigger earlySkip.
+        g_state = state(@"spotify:track:natA", @"spotify:track:natB", playlist, 180, 0, 10);
+        SGAutoMixPlayerStateChanged(g_state);
+        g_state = state(@"spotify:track:natB", @"spotify:track:natC", playlist, 180, 4.5, 185);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(!SGAppleAutoMixCoreSkipHeld(), @"natural playthrough to the end of a track keeps the incoming mix");
+
+        // Seeking near the end via playerStateDidReport followed by natural handoff must not trigger earlySkip.
+        g_state = state(@"spotify:track:repA", @"spotify:track:repB", playlist, 180, 0, 190);
+        SGAutoMixPlayerStateChanged(g_state);
+        g_state = state(@"spotify:track:repA", @"spotify:track:repB", playlist, 180, 170, 195);
+        SGAutoMixPlayerReported(g_state);
+        g_state = state(@"spotify:track:repB", @"spotify:track:repC", playlist, 180, 4.5, 205);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(!SGAppleAutoMixCoreSkipHeld(), @"handoff after a reported seek near the end keeps the incoming mix");
+
+        // Waiting while paused well before the mix window and then skipping still triggers earlySkip.
+        g_state = state(@"spotify:track:pauseA", @"spotify:track:pauseB", playlist, 180, 20, 210);
+        g_state.isPaused = YES;
+        SGAutoMixPlayerStateChanged(g_state);
+        g_state = state(@"spotify:track:pauseB", @"spotify:track:pauseC", playlist, 180, 4.5, 380);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(SGAppleAutoMixCoreSkipHeld(), @"skipping after a long pause well before the mix window holds the transition");
+
         // Leave pending timers harmless for the rest of the process.
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMix];
         SGAutoMixSettingsChanged();

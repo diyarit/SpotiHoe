@@ -42,6 +42,7 @@ NSString *SAPModeChangeBlockReason(NSDictionary *report) {
     if(![preflight[@"has_sufficient_storage"]boolValue] || [native[@"disk_full"]boolValue])return SAPL(@"settings.pixie.compat.reason.storage_insufficient",@"The storage check does not confirm enough space. Mode was not changed.");
     if([preflight[@"downloads_in_progress"]unsignedLongLongValue] || SAPTrackDownloadActive())return SAPL(@"settings.pixie.compat.reason.download_active",@"A download is active. Stop it before changing mode.");
     if([native[@"music_limit"]longLongValue]<=[native[@"current_tracks"]longLongValue])return SAPL(@"settings.pixie.compat.reason.local_quota_full",@"The observed local track quota has no free capacity. Mode was not changed.");
+    if(native[@"queue_flags_valid"] && ![native[@"queue_flags_valid"]boolValue])return SAPL(@"settings.pixie.compat.reason.connection_flags_unavailable",@"Connection flags cannot be read on this Spotify build (mode changes stay locked, but downloads are unaffected).");
     if(![native[@"online"]boolValue] || ![native[@"connection_allows_offlining"]boolValue])return SAPL(@"settings.pixie.compat.reason.connection_disallowed",@"The native manager does not currently allow offline downloads on this connection. Mode was not changed.");
     return nil;
 }

@@ -77,11 +77,18 @@ static void verifyLoadedCredit(UICollectionViewCell *cell) {
     badges.distribution = UIStackViewDistributionFillEqually;
     UILabel *artist = label(sub, CGRectMake(32, 0, 168, 16), @"The Weeknd", 11, UIColor.whiteColor, @"RetrievalRowElementUI.Subtitle.Label");
     UIView *wrapper = artist.superview;
-    UIImageView *(^settle)(void) = ^UIImageView *{
+    NSArray<UIImageView *> *(^currentDrawnViews)(void) = ^NSArray<UIImageView *> *{
+        NSMutableArray<UIImageView *> *found = [NSMutableArray array];
+        for (UIView *v in row.subviews) if ([v isKindOfClass:UIImageView.class] && ![NSStringFromClass(v.class) isEqualToString:@"SGRRowSwipeBackdrop"]) [found addObject:(id)v];
+        return found;
+    };
+    NSArray<UIImageView *> *(^drawnViews)(void) = ^NSArray<UIImageView *> *{
         [row layoutIfNeeded];
         [cell.superview layoutIfNeeded];
-        for (UIView *v in row.subviews) if ([v isKindOfClass:UIImageView.class] && ![NSStringFromClass(v.class) isEqualToString:@"SGRRowSwipeBackdrop"]) return (id)v;
-        return nil;
+        return currentDrawnViews();
+    };
+    UIImageView *(^settle)(void) = ^UIImageView *{
+        return drawnViews().firstObject;
     };
     UIImageView *(^layout)(void) = ^UIImageView *{
         [cell setNeedsLayout];
@@ -115,13 +122,47 @@ static void verifyLoadedCredit(UICollectionViewCell *cell) {
     UIImageView *download = (id)box(badges, UIImageView.class, slot, @"Components.UI.DownloadIcon");
     download.image = [UIImage systemImageNamed:@"arrow.down.circle"];
     [badges addArrangedSubview:download];
-    HARNESS_CHECK(settle().image && wrapper.alpha == 0 && sub.alpha == 1 && download.alpha == 1 && e.alpha == 0 && !centered() && title.frame.size.width < original.size.width);
+    // Repeated artist + downloaded + explicit: download moves in front of title, explicit moves after title, row centers.
+    NSArray<UIImageView *> *both = drawnViews();
+    HARNESS_CHECK(both.count == 2 && both[0].image && both[1].image && wrapper.alpha == 0 && sub.alpha == 1 && download.alpha == 0 && e.alpha == 0 && centered());
+    HARNESS_CHECK(fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4) - (e.bounds.size.width + 4))) < .5);
+    CGRect titleInRow = [title convertRect:title.bounds toView:row];
+    UIImageView *leadingIcon = CGRectGetMinX(both[0].frame) < CGRectGetMinX(both[1].frame) ? both[0] : both[1];
+    UIImageView *trailingIcon = leadingIcon == both[0] ? both[1] : both[0];
+    HARNESS_CHECK(fabs(CGRectGetMaxX(leadingIcon.frame) + 4 - CGRectGetMinX(titleInRow)) < 1);
+    HARNESS_CHECK(fabs(CGRectGetMidY(leadingIcon.frame) - CGRectGetMidY(titleInRow)) < 1);
+    HARNESS_CHECK(CGRectGetMinX(trailingIcon.frame) > CGRectGetMinX(titleInRow));
+    // Re-silenced if Spotify restores alpha while active, and restored cleanly on reuse.
+    download.alpha = .6;
+    HARNESS_CHECK(download.alpha == 0);
+    [cell prepareForReuse];
+    HARNESS_CHECK(fabs(download.alpha - .6) < .001 && currentDrawnViews().count == 0);
+    download.alpha = 1;
+    // Repeated artist + downloaded + non-explicit: download alone moves in front of title and centers.
+    e.hidden = YES;
+    both = drawnViews();
+    HARNESS_CHECK(both.count == 1 && both[0].image && wrapper.alpha == 0 && download.alpha == 0 && centered());
+    HARNESS_CHECK(fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4))) < .5);
+    titleInRow = [title convertRect:title.bounds toView:row];
+    HARNESS_CHECK(fabs(CGRectGetMaxX(both[0].frame) + 4 - CGRectGetMinX(titleInRow)) < 1);
+    HARNESS_CHECK(fabs(CGRectGetMidY(both[0].frame) - CGRectGetMidY(titleInRow)) < 1);
+    // RTL: download icon moves to the right (leading) side of the title.
+    for (UIView *view in @[row, sub, badges, artist, title]) view.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    [cell setNeedsLayout];
+    both = drawnViews();
+    HARNESS_CHECK(both.count == 1 && both[0].image && download.alpha == 0 && centered());
+    titleInRow = [title convertRect:title.bounds toView:row];
+    HARNESS_CHECK(fabs(CGRectGetMinX(both[0].frame) - (CGRectGetMaxX(titleInRow) + 4)) < 1);
+    for (UIView *view in @[row, sub, badges, artist, title]) view.semanticContentAttribute = UISemanticContentAttributeUnspecified;
+    e.hidden = NO;
+    [cell setNeedsLayout];
+    HARNESS_CHECK(drawnViews().count == 2 && download.alpha == 0 && e.alpha == 0 && centered());
     download.hidden = YES;
-    HARNESS_CHECK(settle().image && centered());
+    HARNESS_CHECK(drawnViews().count == 1 && settle().image && centered() && fabs(title.frame.size.width - (original.size.width - (e.bounds.size.width + 4))) < .5);
     download.hidden = NO;
-    HARNESS_CHECK(settle().image && e.alpha == 0 && !centered() && title.frame.size.width < original.size.width);
+    HARNESS_CHECK(drawnViews().count == 2 && download.alpha == 0 && e.alpha == 0 && centered() && fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4) - (e.bounds.size.width + 4))) < .5);
     download.hidden = YES;
-    HARNESS_CHECK(settle().image && centered());
+    HARNESS_CHECK(drawnViews().count == 1 && settle().image && centered());
     e.hidden = YES;
     HARNESS_CHECK(!settle() && centered() && title.frame.size.width == original.size.width);
     e.hidden = NO;
@@ -130,6 +171,10 @@ static void verifyLoadedCredit(UICollectionViewCell *cell) {
     [(UIStackView *)row addArrangedSubview:strip];
     UILabel *metadata = label(strip, strip.bounds, @"Lossless", 10, UIColor.whiteColor, nil);
     HARNESS_CHECK(settle().image && wrapper.alpha == 0 && e.alpha == 0 && !centered() && title.frame.size.width < original.size.width);
+    download.hidden = NO;
+    HARNESS_CHECK(drawnViews().count == 2 && wrapper.alpha == 0 && download.alpha == 0 && e.alpha == 0 && !centered());
+    download.hidden = YES;
+    HARNESS_CHECK(drawnViews().count == 1 && !centered());
     strip.hidden = YES;
     HARNESS_CHECK(settle().image && centered());
     metadata.text = @"  ";

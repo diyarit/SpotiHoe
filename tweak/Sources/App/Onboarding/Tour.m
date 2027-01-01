@@ -650,7 +650,7 @@ static BOOL adFree(void) {
 // The look and the ad switches are read at launch, so a choice that differs from the running one ends the
 // tour in a restart.
 - (BOOL)needsRestart {
-    return _redesigned.selected != SGRedesignedUI() || (_ads.on && !adFree()) || _sponsor.on != SGHidden(SGKeySponsorBlock);
+    return _redesigned.selected != SGRedesignedUI() || _ads.on != adFree() || _sponsor.on != SGHidden(SGKeySponsorBlock);
 }
 
 - (void)toggleSponsor {
@@ -679,7 +679,8 @@ static BOOL adFree(void) {
     BOOL restart = self.needsRestart;
     SGSetEnabled(SGKeyOnboardingSeen, YES);
     SGSetRedesignedUI(_redesigned.selected);
-    if (_ads.on) for (NSString *key in adKeys()) SGSetEnabled(key, YES);
+    BOOL adsDefaultedOn = adFree();
+    if (_ads.on || adsDefaultedOn) for (NSString *key in adKeys()) SGSetEnabled(key, _ads.on);
     if (_sponsor.on != SGHidden(SGKeySponsorBlock)) SGSetEnabled(SGKeySponsorBlock, _sponsor.on);
     if (restart) {
         SGRestartSpotify();

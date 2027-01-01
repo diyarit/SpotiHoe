@@ -312,20 +312,37 @@ void SAPEnableOfflineOnCurrentDevice(void (^completion)(NSDictionary *,NSString 
         SAPCallOfflineCommandOnce(@"SetOfflinePlaybackAllowed",SAPProtoInteger(1,1),^(NSData *data,NSString *commandError){
             if(op.finished)return;
             NSArray *fields=data?SAPProtoFields(data):nil;
-            if(commandError||!fields||SAPProtoNumber(fields,1,0)!=1) {
+            BOOL acknowledged=fields&&SAPProtoNumber(fields,1,0)==1;
+            BOOL emptyAck=!commandError&&fields&&data.length==0;
+            if(commandError||(!acknowledged&&!emptyAck)) {
                 [op finish:nil error:commandError?:SAPL(@"settings.pixie.devices.error.enable_refresh",@"Spotify did not confirm the enable command. Refresh before trying again; no command is automatically repeated.")];return;
             }
-            SAPRefreshDownloadCompatibility(^(NSDictionary *after){
-                if(op.finished)return;op.native=after;
-                withHeaders(op,^(SAPSlotRequest *request){readRegistry(request,^(NSDictionary *registry,NSString *readError){
-                    NSDictionary *observed=after[@"sources"][@"local_device"][@"device"];
-                    BOOL registered=!readError&&registryMatchesNative(registry,after)&&
-                        [deviceKey(local)isEqual:deviceKey(observed)]&&[observed[@"offline_enabled"]boolValue]&&
-                        [after[@"sources"][@"playback"][@"read_status"]isEqual:@"received"]&&[after[@"sources"][@"playback"][@"allowed"]boolValue];
-                    SAP_JOURNAL_ACTION(@"offline_current_device_enable_result",@{@"registration_observed":@(registered),@"audio_playback_tested":@NO});
-                    [request finish:after error:registered?nil:readError?:SAPL(@"settings.pixie.devices.error.enable_pending",@"Spotify acknowledged the command, but this exact device's offline registration is not confirmed. Refresh; no command is automatically repeated.")];
-                });});
-            });
+            void (^verifyRegistration)(void)=^{
+                if(op.finished)return;
+                SAPRefreshDownloadCompatibility(^(NSDictionary *after){
+                    if(op.finished)return;op.native=after;
+                    withHeaders(op,^(SAPSlotRequest *request){readRegistry(request,^(NSDictionary *registry,NSString *readError){
+                        NSDictionary *observed=after[@"sources"][@"local_device"][@"device"];
+                        BOOL registered=!readError&&registryMatchesNative(registry,after)&&
+                            [deviceKey(local)isEqual:deviceKey(observed)]&&[observed[@"offline_enabled"]boolValue]&&
+                            [after[@"sources"][@"playback"][@"read_status"]isEqual:@"received"]&&[after[@"sources"][@"playback"][@"allowed"]boolValue];
+                        SAP_JOURNAL_ACTION(@"offline_current_device_enable_result",@{@"registration_observed":@(registered),@"empty_ack":@(emptyAck),@"audio_playback_tested":@NO});
+                        NSString *fallback=emptyAck
+                            ?SAPL(@"settings.pixie.devices.error.enable_refresh",@"Spotify did not confirm the enable command. Refresh before trying again; no command is automatically repeated.")
+                            :SAPL(@"settings.pixie.devices.error.enable_pending",@"Spotify acknowledged the command, but this exact device's offline registration is not confirmed. Refresh; no command is automatically repeated.");
+                        [request finish:after error:registered?nil:readError?:fallback];
+                    });});
+                });
+            };
+            if(emptyAck) {
+                // Some Spotify builds acknowledge SetOfflinePlaybackAllowed with an empty body and flip status asynchronously.
+#ifdef SAP_TESTING
+                double settleSeconds=0.02;
+#else
+                double settleSeconds=1.5;
+#endif
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(settleSeconds*NSEC_PER_SEC)),dispatch_get_main_queue(),verifyRegistration);
+            } else verifyRegistration();
         });
     });
 }

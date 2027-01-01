@@ -7,7 +7,7 @@
 #import "Shared/Flags/Flags.h"
 
 NSString *SGFakePremiumWarningText(void) {
-    return SGL(@"settings.privacy.spoof_premium.warning", @"This is the part of EeveeSpotify Spotify's takedown went after, and it has not been tested here. It can end in a forced logout or worse for the account. A Premium account gains nothing from it.");
+    return SGL(@"settings.privacy.spoof_premium.warning", @"Rewrites Spotify's account attributes and remote configuration for Free accounts. Server-side checks can still force a logout or refuse server-gated features. A real Premium account gains nothing from it.");
 }
 
 void SGPrivacySettingChanged(NSString *key, BOOL on) {
@@ -67,6 +67,7 @@ static NSString *counterTitle(NSString *label) {
         @"Feed sections": SGL(@"settings.privacy.counter.feed_sections", @"Feed sections"),
         @"Requests": SGL(@"settings.privacy.counter.requests", @"Requests"),
         @"Config rewrites": SGL(@"settings.privacy.counter.config_rewrites", @"Config rewrites"),
+        @"Session guards": SGL(@"settings.privacy.counter.session_guards", @"Session guards"),
     };
     return titles[label] ?: label;
 }
@@ -97,6 +98,10 @@ UIViewController *SGAdsSettingsPage(void) {
     statistics.value = ^NSString *{
         return [NSString stringWithFormat:SGL(@"settings.privacy.statistics.summary", @"Ads %@ · Telemetry %@"), @(SGAdBlockCount(nil)), @(SGBlockedCount(nil))];
     };
+    SGModRow *diagnostics = SGSearchIdentified(SGPageRow(SGL(@"settings.privacy.diagnostics.title", @"State diagnostics"),
+        ^UIViewController *{ return SGAccountDiagnosticsPage(); }), @"page.ads.diagnostics");
+    diagnostics.subtitle = SGL(@"settings.privacy.diagnostics.subtitle", @"Hooks, rewrites, session and live config");
+    SGSearchKeywords(diagnostics, SGL(@"settings.search.diagnostics.keywords", @"spoof premium hooks installed skipped rewrites session live config attributes account plan"));
     // These three are read once at launch: offer the restart right where they are switched instead of
     // leaving the change silently waiting for the next launch. Spoof Premium keeps its warning in the alert.
     SGModRow *fakePremium = SGOptionRow(SGL(@"settings.privacy.spoof_premium.title", @"Spoof Premium"), nil, SGKeyFakePremium);
@@ -111,14 +116,21 @@ UIViewController *SGAdsSettingsPage(void) {
         SGWithSymbol(hideUpsells, @"hand.raised"), nil];
     [ads addObject:SGWithSymbol(SGPageRow(SGL(@"settings.privacy.ad_flags.row.title", @"Ad and upsell flags"), ^UIViewController *{ return adFlagsPage(); }), @"flag")];
 
+    SGModRow *allowSignOut = SGWithSymbol(SGActionRow(
+        SGL(@"settings.privacy.allow_sign_out.title", @"Allow sign out once"),
+        SGL(@"settings.privacy.allow_sign_out.subtitle", @"Temporarily lets Spotify sign out for 15 seconds while Spoof Premium is on"),
+        ^{ SGAllowSignOutOnce(); }), @"rectangle.portrait.and.arrow.right");
+    allowSignOut.visible = ^BOOL { return SGHidden(SGKeyFakePremium); };
+
     return [[SGModPage alloc] initWithTitle:SGL(@"settings.privacy.title", @"Premium, ads & privacy") intro:SGRestartNote sections:@[
         SGNotedSection(SGL(@"settings.privacy.ads_section.header", @"Ads"), ads, SGL(@"settings.privacy.ads.footer_note", @"Audio ads between songs need Spoof Premium.")),
         SGNotedSection(SGL(@"settings.privacy.premium.header", @"Premium"), @[
             SGWithSymbol(fakePremium, @"crown"),
             SGWithSymbol(SGOptionRow(SGL(@"settings.privacy.true_shuffle.title", @"TrueShuffle"), SGL(@"settings.privacy.true_shuffle.subtitle", @"Keep Smart Shuffle from adding recommended songs to the queue"), SGKeyTrueShuffle), @"shuffle"),
+            allowSignOut,
         ], SGL(@"settings.privacy.premium.footer", @"Free accounts only. TrueShuffle applies after you restart Spotify.")),
         SGSponsorBlockSettingsSection(),
         SGPrivacySection(),
-        SGSection(nil, @[statistics]),
+        SGSection(nil, @[statistics, diagnostics]),
     ] footer:nil];
 }

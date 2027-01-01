@@ -568,6 +568,16 @@ static SGRLyricsLayout layoutIn(UIView *host, BOOL wide) {
     UIView *info = sg_info.viewIfLoaded, *duration = sg_duration.viewIfLoaded, *title = sg_titleElement;
     if (!host || host.bounds.size.height < kLivingHeight || !info || !duration) return l;
     CGRect area = SGRPlayerArtworkAreaIn(host), cover = SGRPlayerCoverFrameIn(host);
+    if (CGRectIsNull(area) || CGRectIsNull(cover)) {
+        // Spotify hides the cover cell and plays the video in its place; the lines still open off that band.
+        CGRect video = SGRPlayerVideoAreaIn(host);
+        if (CGRectIsNull(video)) return l;
+        if (CGRectIsNull(area)) area = video;
+        if (CGRectIsNull(cover)) {
+            CGFloat side = MIN(video.size.width, video.size.height);
+            cover = CGRectMake(round(CGRectGetMidX(video) - side / 2), round(CGRectGetMidY(video) - side / 2), side, side);
+        }
+    }
     if (CGRectIsNull(area) || CGRectIsNull(cover)) return l;
     UIView *header = sg_header.viewIfLoaded;
     CGFloat contentTop = CGRectGetMinY(area);

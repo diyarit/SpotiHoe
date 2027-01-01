@@ -8,11 +8,11 @@ UIViewController *SGLockScreenWidgetPage(void);
 SGModSection *SGDJSettingsSection(void);
 SGModSection *SGPlaybackRulesSection(SGModRow *blockedArtists, SGModRow *blockedSongs);
 
-// YES hides Spotify's chip. With no override, only the redesigned player hides it.
+// YES hides Spotify's chip. With no override both looks show it; Video on the Player page hides it.
 #define SGKeyHideVideoSwitch @"spotihoe.hide.videoSwitch"
 #define SGVideoSwitchIdentifier @"nowplaying-npv-musicvideos-switch"
 SGModRow *SGNativeVideoSwitchRow(void);
-static inline BOOL SGVideoSwitchHiddenForLook(BOOL redesigned) { return SGFlag(SGKeyHideVideoSwitch, redesigned); }
+static inline BOOL SGVideoSwitchHiddenForLook(BOOL redesigned) { (void)redesigned; return SGFlag(SGKeyHideVideoSwitch, NO); }
 static inline BOOL SGVideoSwitchHidden(void) { return SGVideoSwitchHiddenForLook(SGRedesignedUI()); }
 
 // A tap on the player's cover opens Spotify's full screen cover unless this is on, under either look: each look's

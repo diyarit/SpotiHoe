@@ -38,29 +38,8 @@ static BOOL sg_transitionAPI;
     NSString *forced = SGAutoMixProductStateValue(key) ?: SGPremiumProductStateValue(key);
     return forced ?: %orig;
 }
-// 9.2 reloads cached attributes through these setters/readers; merge the forced values there too.
-static NSDictionary *sg_mergedProductState(NSDictionary *values) {
-    if (![values isKindOfClass:NSDictionary.class]) return values;
-    NSDictionary<NSString *, NSString *> *premium = SGPremiumProductStateValues();
-    NSDictionary<NSString *, NSString *> *automix = SGAutoMixProductStateValues();
-    if (!premium.count && !automix.count) return values;
-    NSMutableDictionary *merged = [values mutableCopy];
-    [merged addEntriesFromDictionary:premium];
-    [merged addEntriesFromDictionary:automix];
-    return merged;
-}
-- (void)setOriginalValues:(NSDictionary *)values {
-    NSDictionary *merged = sg_mergedProductState(values);
-    %orig(merged);
-}
-- (void)setOverrides:(NSDictionary *)values {
-    NSDictionary *merged = sg_mergedProductState(values);
-    %orig(merged);
-}
-- (NSDictionary *)originalValues {
-    NSDictionary *values = %orig;
-    return sg_mergedProductState(values);
-}
+// Dictionary rewriting stays a no-op (upstream disabled it after over-seeding streaming-rules greyed tracks);
+// the source account attributes are rewritten in Premium.m and the direct getters below serve the rest.
 %end
 
 BOOL SGTransitionSettingsRead(SGTransitionSettings *settings) {
@@ -532,16 +511,6 @@ BOOL SGAutoMixRuntimeABISupported(void) {
     NSString *name = [key isKindOfClass:NSString.class] ? key : nil;
     NSString *forced = SGAutoMixProductStateValue(name) ?: SGPremiumProductStateValue(name);
     return forced ?: %orig;
-}
-- (NSDictionary *)values {
-    NSDictionary *values = %orig;
-    NSDictionary<NSString *, NSString *> *automix = SGAutoMixProductStateValues();
-    NSDictionary<NSString *, NSString *> *premium = SGPremiumProductStateValues();
-    if (!automix.count && !premium.count) return values;
-    NSMutableDictionary *merged = values ? [values mutableCopy] : [NSMutableDictionary dictionary];
-    [merged addEntriesFromDictionary:premium];
-    [merged addEntriesFromDictionary:automix];
-    return merged;
 }
 %end
 %end

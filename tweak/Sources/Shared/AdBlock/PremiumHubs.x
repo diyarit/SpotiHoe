@@ -4,6 +4,13 @@
 #import "Core/SGCore.h"
 #import "AdBlock.h"
 
+static BOOL containsLikedRow(NSArray *items) {
+    for (id item in items) {
+        if ([item isKindOfClass:NSDictionary.class] && [item[@"id"] isEqual:@"artist-entity-view-liked-tracks-row"]) return YES;
+    }
+    return NO;
+}
+
 %hook HUBViewModelBuilderImplementation
 - (void)addJSONDictionary:(NSDictionary *)dictionary {
     if (!SGHidden(SGKeyFakePremium) || ![dictionary isKindOfClass:NSDictionary.class]) {
@@ -32,15 +39,17 @@
                 if (children.count && [children[0] isKindOfClass:NSDictionary.class]) {
                     NSMutableDictionary *first = [children[0] mutableCopy];
                     NSMutableArray *inner = [first[@"children"] isKindOfClass:NSArray.class] ? [first[@"children"] mutableCopy] : [NSMutableArray array];
-                    [inner insertObject:liked atIndex:0];
-                    first[@"children"] = inner;
-                    children[0] = first;
-                    NSMutableDictionary *changed = [container mutableCopy];
-                    changed[@"children"] = children;
-                    body[index] = changed;
-                    mutable[@"body"] = body;
+                    if (!containsLikedRow(inner)) {
+                        [inner insertObject:liked atIndex:0];
+                        first[@"children"] = inner;
+                        children[0] = first;
+                        NSMutableDictionary *changed = [container mutableCopy];
+                        changed[@"children"] = children;
+                        body[index] = changed;
+                        mutable[@"body"] = body;
+                    }
                 }
-            } else {
+            } else if (!containsLikedRow(body)) {
                 for (NSUInteger i = 0; i < body.count; i++) {
                     if ([body[i] isKindOfClass:NSDictionary.class] && [body[i][@"id"] isEqual:@"artist-entity-view-top-tracks-combined"]) {
                         [body insertObject:liked atIndex:i];

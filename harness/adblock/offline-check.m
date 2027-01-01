@@ -12,6 +12,11 @@ void SGRequireClasses(NSArray<NSString *> *names) {}
 void SGAdBlockCountOne(NSString *label) {}
 void SGAdBlockSawOne(NSString *label) {}
 NSData *SGStripFeed(NSData *data) { return data; }
+void SGAccountDiagSetHooks(NSString *group, NSArray<NSString *> *installed, NSArray<NSString *> *skipped) { (void)group; (void)installed; (void)skipped; }
+void SGAccountDiagNoteRewrite(NSString *kind) { (void)kind; }
+void SGAccountDiagNoteSession(NSString *kind) { (void)kind; }
+void SGAccountDiagCaptureRawAccount(NSString *product, NSString *catalogue, NSString *type, NSString *ads) { (void)product; (void)catalogue; (void)type; (void)ads; }
+NSDictionary<NSString *, id> *SGAccountDiagSnapshot(void) { return @{}; }
 
 @interface AttributeTask : NSURLSessionTask
 @property NSURLRequest *request;
@@ -277,6 +282,18 @@ static void planCases(void) {
     for (SGPBField *field in SGPBParse(subscription))
         if (field.number == 20 && field.wire == 2) featureCount++;
     check(featureCount == 3, @"plan overview lists three Premium features");
+    NSDictionary<NSString *, NSString *> *productState = SGPremiumProductStateValues();
+    if (premium) {
+        check([productState[@"type"] isEqualToString:@"premium"]
+              && [productState[@"catalogue"] isEqualToString:@"premium"]
+              && [productState[@"streaming-rules"] isEqualToString:@""]
+              && [productState[@"previous-streaming-rules"] isEqualToString:@""]
+              && [productState[@"mixing-tools"] isEqualToString:@"EDIT"]
+              && [productState[@"supports_playlist_mixing"] isEqualToString:@"1"],
+              @"product-state fallback carries the Premium keys and empty streaming rules");
+    } else {
+        check(productState == nil, @"product-state fallback is off without Spoof Premium");
+    }
 }
 
 static NSData *transportBody;

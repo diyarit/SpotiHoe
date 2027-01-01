@@ -760,7 +760,8 @@ static void watchFloatingUnitWindow(UIViewController *unit) {
 static SGRFloatingTrackObserver *sg_floatingTrackObserver;
 
 static BOOL isTargetFloatingID(NSString *ident) {
-    return [ident isEqualToString:SGVideoSwitchIdentifier] || [ident isEqualToString:kChaptersIdentifier];
+    return [ident isEqualToString:SGVideoSwitchIdentifier] || [ident isEqualToString:kChaptersIdentifier]
+        || [ident isEqualToString:kLyricsSwitchIdentifier];
 }
 
 static BOOL isPrimaryFloatingCandidate(UIView *view, NSString *oldID, NSString *newID) {

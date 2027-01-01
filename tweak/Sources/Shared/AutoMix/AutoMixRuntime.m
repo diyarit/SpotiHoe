@@ -236,10 +236,14 @@ static void maybeNudgeCorePipeline(NSString *nudgeKey, BOOL allowNearEnd) {
             if (parts.count == 2 && SGAppleAutoMixCoreHasInjectedPair(parts[0], parts[1])) return;
             id live = SGPlayerState() ?: sg_state;
             id curFuture = get(live, @"future");
-            NSString *liveKey = [NSString stringWithFormat:@"%@|%@",
-                SGURIString(get(get(live, @"track"), @"URI")) ?: @"",
-                SGURIString(get([curFuture isKindOfClass:NSArray.class] ? [(NSArray *)curFuture firstObject] : nil, @"URI")) ?: @""];
-            if (![liveKey isEqualToString:keyCopy]) return;
+            NSArray *futureArr = [curFuture isKindOfClass:NSArray.class] ? (NSArray *)curFuture : nil;
+            NSString *curURI = SGURIString(get(get(live, @"track"), @"URI")) ?: @"";
+            NSString *next0URI = futureArr.count > 0 ? (SGURIString(get(futureArr[0], @"URI")) ?: @"") : @"";
+            NSString *next1URI = futureArr.count > 1 ? (SGURIString(get(futureArr[1], @"URI")) ?: @"") : @"";
+            NSString *liveKey = [NSString stringWithFormat:@"%@|%@", curURI, next0URI];
+            NSString *upcomingKey = (next0URI.length && next1URI.length)
+                ? [NSString stringWithFormat:@"%@|%@", next0URI, next1URI] : @"";
+            if (![liveKey isEqualToString:keyCopy] && ![upcomingKey isEqualToString:keyCopy]) return;
             maybeNudgeCorePipeline(keyCopy, allowNearEnd);
         });
         return;
@@ -856,6 +860,12 @@ void SGAutoMixPlayerReported(id state) {
     BOOL newOccurrence = sameURI && !sameUID;
     BOOL jumped = sameTrack && reportJumped(state, uri);
     captureReportBaseline(state, uri);
+    if (sameTrack) {
+        sg_lastPosition = sg_reportPosition;
+        SEL repDurSel = NSSelectorFromString(@"duration");
+        double repDur = [state respondsToSelector:repDurSel] ? ((double (*)(id, SEL))objc_msgSend)(state, repDurSel) : 0;
+        if (isfinite(repDur) && repDur > 0) sg_lastDuration = repDur;
+    }
     if (newOccurrence) {
         SGAutoMixPlayerStateChanged(state);
         return;
@@ -884,6 +894,11 @@ void SGAutoMixPlayerStateChanged(id state) {
         return;
     }
     sg_state = state;
+    NSString *prevReportURI = [sg_reportURI copy];
+    double prevReportPosition = sg_reportPosition;
+    NSTimeInterval prevReportTimestamp = sg_reportTimestamp;
+    double prevReportRate = sg_reportRate;
+    BOOL prevReportPaused = sg_reportPaused;
     captureReportBaseline(state, reportTrackURI(state));
     BOOL trackChanged = NO;
     // A track change reports the outgoing selection, not proof of an audible mix.
@@ -919,8 +934,22 @@ void SGAutoMixPlayerStateChanged(id state) {
                 NSString *windowTo = nil;
                 deckHandover = SGAutoMixDualDeckCurrentWindow(NULL, &windowTo, NULL, NULL, NULL, NULL) && [uri isEqualToString:windowTo];
             }
+            // Estimate where the outgoing track stood when the change arrived: Spotify does not emit
+            // per-second reports, so extrapolate from the last report baseline unless paused.
+            double outgoingPos = sg_lastPosition;
+            if (landedFrom.length && [prevReportURI isEqualToString:landedFrom]) {
+                outgoingPos = prevReportPosition;
+                id ts = get(state, @"timestamp");
+                double nowTs = [ts isKindOfClass:NSDate.class] ? [(NSDate *)ts timeIntervalSinceReferenceDate] : NAN;
+                if (!prevReportPaused && isfinite(nowTs) && isfinite(prevReportTimestamp)) {
+                    double elapsed = nowTs - prevReportTimestamp;
+                    if (elapsed >= 0 && elapsed < 36000.0) {
+                        outgoingPos = prevReportPosition + elapsed * prevReportRate;
+                    }
+                }
+            }
             // A skip well before the mix window must not keep the saved fade-in, cue, or speed on the song that lands.
-            BOOL earlySkip = sg_lastDuration > 15.0 && sg_lastPosition + 1.5 < mixStart;
+            BOOL earlySkip = sg_lastDuration > 15.0 && outgoingPos + 1.5 < mixStart;
             if (earlySkip && !deckHandover) {
                 SGAppleAutoMixCoreHoldSkip(YES);
                 NSUInteger generation = ++sg_skipHoldGeneration;
@@ -935,6 +964,8 @@ void SGAutoMixPlayerStateChanged(id state) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     if (generation != sg_skipHoldGeneration) return;
                     SGAppleAutoMixCoreHoldSkip(NO);
+                    [sg_coreNudgeAt removeAllObjects];
+                    [sg_coreNudgeCount removeAllObjects];
                     sg_applied = nil;
                     apply();
                 });

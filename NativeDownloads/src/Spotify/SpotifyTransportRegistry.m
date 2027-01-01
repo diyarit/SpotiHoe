@@ -8,8 +8,12 @@
 #include <stdatomic.h>
 
 #include <os/lock.h>
+#include <dlfcn.h>
 NSString *const SAPOfflineService = @"spotify.offline_esperanto.proto.Offline";
 static __weak id player, transport;
+static __weak id playerCandidates[8];
+static unsigned nextPlayerSlot;
+static id observedPlayerState;
 static __weak id providedTransport, provenTransport, provenBridge, candidates[8];
 static unsigned nextCandidateSlot;
 static os_unfair_lock candidatesLock = OS_UNFAIR_LOCK_INIT;
@@ -40,8 +44,89 @@ void SAPInitializeTransportRuntime(void) {
 }
 dispatch_queue_t SAPTransportWorker(void) {return worker;}
 BOOL SAPOnTransportWorker(void) {return dispatch_get_specific(downloadWorkerKey)!=NULL;}
-id SAPTransportPlayer(void) {return player;}
-void SAPTransportSetPlayer(id value) {player=value;}
+static BOOL stateHasTrackURI(id state) {
+    id track = SAPTransportObject(state, @"track");
+    id uri = SAPTransportObject(track, @"URI");
+    return [uri isKindOfClass:NSURL.class] || ([uri isKindOfClass:NSString.class] && [(NSString *)uri length] > 0);
+}
+void SAPTransportObservePlayerState(id state) {
+    if (!state) return;
+    if (!stateHasTrackURI(state)) return;
+    os_unfair_lock_lock(&candidatesLock);
+    observedPlayerState = state;
+    os_unfair_lock_unlock(&candidatesLock);
+}
+void SAPTransportSetPlayer(id value) {
+    if (!value) return;
+    os_unfair_lock_lock(&candidatesLock);
+    BOOL found = NO;
+    for (unsigned i = 0; i < 8; i++) if (playerCandidates[i] == value) { found = YES; break; }
+    if (!found) playerCandidates[(nextPlayerSlot++) % 8] = value;
+    id current = player;
+    if (!current) player = value;
+    os_unfair_lock_unlock(&candidatesLock);
+    if (current && current != value) {
+        id newState = SAPTransportObject(value, @"state");
+        if (stateHasTrackURI(newState)) {
+            os_unfair_lock_lock(&candidatesLock);
+            player = value;
+            observedPlayerState = newState;
+            os_unfair_lock_unlock(&candidatesLock);
+        }
+    }
+}
+__attribute__((visibility("default"))) void SAPRegisterCurrentPlayer(id value, id state) {
+    if (value) SAPTransportSetPlayer(value);
+    if (state) SAPTransportObservePlayerState(state);
+}
+id SAPTransportPlayer(void) {
+    NSMutableArray *live = [NSMutableArray arrayWithCapacity:9];
+    os_unfair_lock_lock(&candidatesLock);
+    id primary = player;
+    if (primary) [live addObject:primary];
+    for (unsigned i = 0; i < 8; i++) {
+        id candidate = playerCandidates[i];
+        if (candidate && ![live containsObject:candidate]) [live addObject:candidate];
+    }
+    os_unfair_lock_unlock(&candidatesLock);
+    id withState = nil;
+    for (id candidate in live) {
+        id state = SAPTransportObject(candidate, @"state");
+        if (stateHasTrackURI(state)) return candidate;
+        if (!withState && state) withState = candidate;
+    }
+    if (withState) return withState;
+    if (live.count) return live.firstObject;
+#ifndef SAP_TESTING
+    id (*hostPlayer)(void) = dlsym(RTLD_DEFAULT, "SGPlayer");
+    if (hostPlayer) {
+        id external = hostPlayer();
+        if (external) { SAPTransportSetPlayer(external); return external; }
+    }
+    id (*hostInstance)(void) = dlsym(RTLD_DEFAULT, "SGPlayerInstance");
+    if (hostInstance) {
+        id external = hostInstance();
+        if (external) { SAPTransportSetPlayer(external); return external; }
+    }
+#endif
+    return nil;
+}
+id SAPTransportCurrentPlayerState(void) {
+    id liveState = SAPTransportObject(SAPTransportPlayer(), @"state");
+    if (stateHasTrackURI(liveState)) return liveState;
+    os_unfair_lock_lock(&candidatesLock);
+    id cached = observedPlayerState;
+    os_unfair_lock_unlock(&candidatesLock);
+    if (stateHasTrackURI(cached)) return cached;
+#ifndef SAP_TESTING
+    id (*hostState)(void) = dlsym(RTLD_DEFAULT, "SGPlayerState");
+    if (hostState) {
+        id external = hostState();
+        if (stateHasTrackURI(external)) return external;
+    }
+#endif
+    return liveState ?: cached;
+}
 id SAPCurrentTransport(void) {return transport;}
 id SAPProvenTransport(void) {os_unfair_lock_lock(&candidatesLock);id value=provenTransport;os_unfair_lock_unlock(&candidatesLock);return value;}
 void SAPTransportVerifiedEndpoints(id __strong *proven,id __strong *bridge) {

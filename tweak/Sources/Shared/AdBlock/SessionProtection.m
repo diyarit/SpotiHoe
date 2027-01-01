@@ -1,80 +1,154 @@
-// Session logout protection (ported from EeveeSpotifyReincarnated's GPL-3.0 SessionProtection.x.swift).
-// Spoof Premium's attributes can make Spotify try to log the session out when a server check disagrees;
-// these runtime-gated hooks block automated logout/destroy paths and Ably revocation frames while letting
-// a user-initiated logout through briefly. Installed only while Spoof Premium is on at launch.
+// Session logout protection (ported from EeveeSpotifyReincarnated's GPL-3.0 SessionProtection.x.swift,
+// hardened for Spotify 9.2.6 ABI). Blocks automated logout/destroy calls and Ably revocation frames while
+// scoping user-initiated logouts with a thread-local flag and offering an explicit one-time sign-out hatch.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
 #import "Core/SGCore.h"
+#import "Core/SGTopController.h"
+#import "Settings/SGPageStyle.h"
 #import "AdBlock.h"
 
-static BOOL sg_allowLogout;
+// Scoped to the exact call stack of userInitiatedLogout so background forced logouts never slip through.
+static _Thread_local BOOL sg_inUserLogout;
+// Explicit one-time manual sign-out window armed from Mod Settings ("Allow sign out once"), main thread only.
+static _Atomic double sg_manualLogoutUntil;
 
-static void SGAllowLogoutForUser(void) {
-    sg_allowLogout = YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        sg_allowLogout = NO;
+void SGAllowSignOutOnce(void) {
+    atomic_store(&sg_manualLogoutUntil, CFAbsoluteTimeGetCurrent() + 15.0);
+    SGLog(@"session: manual sign-out allowed for 15 seconds");
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *top = SGTopController();
+        if (!top) return;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:SGL(@"settings.privacy.allow_sign_out.title", @"Allow sign out once")
+            message:SGL(@"settings.privacy.allow_sign_out.message", @"Sign-out protection is paused for 15 seconds. Tap Log out in Spotify's settings now.")
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:SGL(@"common.ok", @"OK") style:UIAlertActionStyleCancel handler:nil]];
+        SGPresentDark(alert);
+        [top presentViewController:alert animated:YES completion:nil];
     });
 }
 
-static Method SGMethod(Class cls, NSString *selectorName, unsigned arguments) {
-    if (!cls) return NULL;
-    Method method = class_getInstanceMethod(cls, NSSelectorFromString(selectorName));
-    if (!method || method_getNumberOfArguments(method) != arguments) return NULL;
-    char type[2] = {0};
-    method_getReturnType(method, type, sizeof(type));
-    if (type[0] != 'v' && type[0] != 'B' && type[0] != '@' && type[0] != 'c') return NULL;
-    return method;
+static BOOL logoutAllowedNow(void) {
+    if (sg_inUserLogout) return YES;
+    if (NSThread.isMainThread) {
+        double until = atomic_load(&sg_manualLogoutUntil);
+        if (until > 0 && CFAbsoluteTimeGetCurrent() <= until) return YES;
+    }
+    return NO;
 }
 
-static void SGInstallUserLogoutHook(Class cls, NSString *selectorName) {
-    Method method = SGMethod(cls, selectorName, 2);
-    if (!method) return;
-    char type[2] = {0};
+static Method ownMethod(Class cls, SEL selector) {
+    if (!cls || !selector) return NULL;
+    unsigned int count = 0;
+    Method *list = class_copyMethodList(cls, &count);
+    Method found = NULL;
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(list[i]) == selector) { found = list[i]; break; }
+    }
+    free(list);
+    return found;
+}
+
+static char argTypeChar(Method method, unsigned index) {
+    char type[16] = {0};
+    method_getArgumentType(method, index, type, sizeof(type));
+    return type[0];
+}
+
+static char returnTypeChar(Method method) {
+    char type[16] = {0};
     method_getReturnType(method, type, sizeof(type));
-    if (type[0] != 'v') return;
-    IMP original = method_getImplementation(method);
+    return type[0];
+}
+
+static BOOL isIntEncoding(char c) {
+    return c == 'q' || c == 'Q' || c == 'i' || c == 'I' || c == 'l' || c == 'L';
+}
+
+static BOOL installUserLogoutHook(Class cls, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
+    Method method = ownMethod(cls, selector);
+    if (!method || method_getNumberOfArguments(method) != 2 || returnTypeChar(method) != 'v') return NO;
+    void (*original)(id, SEL) = (void *)method_getImplementation(method);
     method_setImplementation(method, imp_implementationWithBlock(^(id self) {
         if (NSThread.isMainThread) {
-            SGLog(@"session: allowed user logout");
-            SGAllowLogoutForUser();
-            ((void (*)(id, SEL))original)(self, selector);
+            SGLog(@"session: allowed user logout via %@", selectorName);
+            BOOL previous = sg_inUserLogout;
+            sg_inUserLogout = YES;
+            @try { original(self, selector); }
+            @finally { sg_inUserLogout = previous; }
         } else {
-            SGLog(@"session: blocked background user logout");
+            SGAdBlockCountOne(@"Session guards");
+            SGAccountDiagNoteSession(@"Blocked logouts");
+            SGLog(@"session: blocked background %@", selectorName);
         }
     }));
+    return YES;
 }
 
-static void SGInstallSessionMethodHooks(Class cls, NSString *selectorName, unsigned arguments) {
-    Method method = SGMethod(cls, selectorName, arguments);
-    if (!method) return;
-    char returnType[2] = {0};
-    method_getReturnType(method, returnType, sizeof(returnType));
-    if (returnType[0] != 'v') return;
-    if (arguments != 2 && arguments != 3 && arguments != 4) return;
-    if (arguments >= 3) {
-        char argType[2] = {0};
-        method_getArgumentType(method, 2, argType, sizeof(argType));
-        if (argType[0] != '@' && argType[0] != '^') return;
-    }
-    IMP original = method_getImplementation(method);
+static BOOL installSessionGuard(Class cls, NSString *selectorName, unsigned arguments) {
     SEL selector = NSSelectorFromString(selectorName);
+    Method method = ownMethod(cls, selector);
+    if (!method || method_getNumberOfArguments(method) != arguments || returnTypeChar(method) != 'v') return NO;
+    IMP original = method_getImplementation(method);
     if (arguments == 2) {
         method_setImplementation(method, imp_implementationWithBlock(^(id self) {
-            if (sg_allowLogout) { ((void (*)(id, SEL))original)(self, selector); return; }
-            SGLog(@"session: blocked %@", selectorName);
+            if (logoutAllowedNow()) { ((void (*)(id, SEL))original)(self, selector); return; }
+            SGAdBlockCountOne(@"Session guards");
+            SGAccountDiagNoteSession(@"Blocked logouts");
+            SGLog(@"session: blocked %@.%@", NSStringFromClass(cls), selectorName);
         }));
-    } else if (arguments == 3) {
-        method_setImplementation(method, imp_implementationWithBlock(^(id self, id reason) {
-            if (sg_allowLogout) { ((void (*)(id, SEL, id))original)(self, selector, reason); return; }
-            SGLog(@"session: blocked %@", selectorName);
-        }));
-    } else {
-        method_setImplementation(method, imp_implementationWithBlock(^(id self, id first, id second) {
-            if (sg_allowLogout) { ((void (*)(id, SEL, id, id))original)(self, selector, first, second); return; }
-            SGLog(@"session: blocked %@", selectorName);
-        }));
+        return YES;
     }
+    if (arguments == 3) {
+        char t2 = argTypeChar(method, 2);
+        if (isIntEncoding(t2)) {
+            // Verified 9.2.6 ABI: logoutWithReason:, callSessionDidLogoutOnDelegateWithReason:, logWillLogoutEventWithLogoutReason: use NSInteger (q).
+            method_setImplementation(method, imp_implementationWithBlock(^(id self, NSInteger reason) {
+                if (logoutAllowedNow()) { ((void (*)(id, SEL, NSInteger))original)(self, selector, reason); return; }
+                SGAdBlockCountOne(@"Session guards");
+                SGAccountDiagNoteSession(@"Blocked logouts");
+                SGLog(@"session: blocked %@.%@ (reason=%ld)", NSStringFromClass(cls), selectorName, (long)reason);
+            }));
+            return YES;
+        }
+        if (t2 == '@') {
+            method_setImplementation(method, imp_implementationWithBlock(^(id self, id reason) {
+                if (logoutAllowedNow()) { ((void (*)(id, SEL, id))original)(self, selector, reason); return; }
+                SGAdBlockCountOne(@"Session guards");
+                SGAccountDiagNoteSession(@"Blocked logouts");
+                SGLog(@"session: blocked %@.%@", NSStringFromClass(cls), selectorName);
+            }));
+            return YES;
+        }
+        return NO;
+    }
+    if (arguments == 4) {
+        char t2 = argTypeChar(method, 2), t3 = argTypeChar(method, 3);
+        if (t2 == '@' && isIntEncoding(t3)) {
+            // Verified 9.2.6 ABI: sessionDidLogout:withReason: has [v32@0:8@16q24].
+            method_setImplementation(method, imp_implementationWithBlock(^(id self, id session, NSInteger reason) {
+                if (logoutAllowedNow()) { ((void (*)(id, SEL, id, NSInteger))original)(self, selector, session, reason); return; }
+                SGAdBlockCountOne(@"Session guards");
+                SGAccountDiagNoteSession(@"Blocked logouts");
+                SGLog(@"session: blocked %@.%@ (reason=%ld)", NSStringFromClass(cls), selectorName, (long)reason);
+            }));
+            return YES;
+        }
+        if (t2 == '@' && t3 == '@') {
+            method_setImplementation(method, imp_implementationWithBlock(^(id self, id first, id second) {
+                if (logoutAllowedNow()) { ((void (*)(id, SEL, id, id))original)(self, selector, first, second); return; }
+                SGAdBlockCountOne(@"Session guards");
+                SGAccountDiagNoteSession(@"Blocked logouts");
+                SGLog(@"session: blocked %@.%@", NSStringFromClass(cls), selectorName);
+            }));
+            return YES;
+        }
+    }
+    return NO;
 }
 
 static BOOL SGAblyActionBlocked(NSString *text) {
@@ -87,55 +161,77 @@ static BOOL SGAblyActionBlocked(NSString *text) {
     if (!match) return NO;
     NSInteger action = [[text substringWithRange:[match rangeAtIndex:1]] integerValue];
     if (action == 5 || action == 6 || action == 7 || action == 8 || action == 9 || action == 12 || action == 13 || action == 17) {
+        SGAdBlockCountOne(@"Session guards");
+        SGAccountDiagNoteSession(@"Blocked Ably actions");
         SGLog(@"session: blocked Ably action %ld", (long)action);
         return YES;
     }
     if (action == 15 && ([text containsString:@"product-state-update"] || [text containsString:@"product_state_update"] ||
                         [text containsString:@"productStateUpdate"])) {
+        SGAdBlockCountOne(@"Session guards");
+        SGAccountDiagNoteSession(@"Blocked Ably actions");
         SGLog(@"session: blocked Ably product-state update");
         return YES;
     }
     return NO;
 }
 
-static void SGHookAbly(Class transport, Class srSocket) {
+static void SGHookAbly(Class transport, Class srSocket, NSMutableArray<NSString *> *installed, NSMutableArray<NSString *> *skipped) {
     if (transport) {
         SEL receive = NSSelectorFromString(@"webSocket:didReceiveMessage:");
-        Method method = class_getInstanceMethod(transport, receive);
-        if (method && method_getNumberOfArguments(method) == 4) {
-            IMP original = method_getImplementation(method);
+        Method method = ownMethod(transport, receive);
+        if (method && method_getNumberOfArguments(method) == 4 && returnTypeChar(method) == 'v' &&
+            argTypeChar(method, 2) == '@' && argTypeChar(method, 3) == '@') {
+            void (*original)(id, SEL, id, id) = (void *)method_getImplementation(method);
             method_setImplementation(method, imp_implementationWithBlock(^(id self, id socket, id message) {
                 if ([message isKindOfClass:NSString.class] && SGAblyActionBlocked(message)) return;
-                ((void (*)(id, SEL, id, id))original)(self, receive, socket, message);
+                original(self, receive, socket, message);
             }));
+            [installed addObject:@"ARTWebSocketTransport.didReceiveMessage"];
+        } else {
+            [skipped addObject:@"ARTWebSocketTransport.didReceiveMessage"];
         }
+
         SEL failed = NSSelectorFromString(@"webSocket:didFailWithError:");
-        method = class_getInstanceMethod(transport, failed);
-        if (method && method_getNumberOfArguments(method) == 4) {
+        method = ownMethod(transport, failed);
+        if (method && method_getNumberOfArguments(method) == 4 && returnTypeChar(method) == 'v' &&
+            argTypeChar(method, 2) == '@' && argTypeChar(method, 3) == '@') {
             method_setImplementation(method, imp_implementationWithBlock(^(id self, id socket, id error) {
                 (void)self; (void)socket; (void)error;
+                SGAdBlockCountOne(@"Session guards");
+                SGAccountDiagNoteSession(@"Blocked Ably actions");
                 SGLog(@"session: blocked Ably websocket error");
             }));
+            [installed addObject:@"ARTWebSocketTransport.didFailWithError"];
+        } else {
+            [skipped addObject:@"ARTWebSocketTransport.didFailWithError"];
         }
+    } else {
+        [skipped addObject:@"ARTWebSocketTransport"];
     }
+
     if (srSocket) {
         SEL frame = NSSelectorFromString(@"_handleFrameWithData:opCode:");
-        Method method = class_getInstanceMethod(srSocket, frame);
-        if (method && method_getNumberOfArguments(method) == 4) {
-            IMP original = method_getImplementation(method);
+        Method method = ownMethod(srSocket, frame);
+        if (method && method_getNumberOfArguments(method) == 4 && returnTypeChar(method) == 'v' &&
+            argTypeChar(method, 2) == '@' && isIntEncoding(argTypeChar(method, 3))) {
+            void (*original)(id, SEL, id, NSInteger) = (void *)method_getImplementation(method);
             method_setImplementation(method, imp_implementationWithBlock(^(id self, NSData *data, NSInteger opCode) {
                 if (opCode == 1 && [data isKindOfClass:NSData.class]) {
                     NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
                     if (text.length && SGAblyActionBlocked(text)) return;
                 }
-                ((void (*)(id, SEL, NSData *, NSInteger))original)(self, frame, data, opCode);
+                original(self, frame, data, opCode);
             }));
+            [installed addObject:@"ARTSRWebSocket._handleFrameWithData:opCode:"];
+        } else {
+            [skipped addObject:@"ARTSRWebSocket._handleFrameWithData:opCode:"];
         }
+    } else {
+        [skipped addObject:@"ARTSRWebSocket"];
     }
 }
 
-// EeveeSpotifyReincarnated's periodic OAuth expiry extender: C++ code writes the backing ivar directly,
-// so keep pushing it forward while the bridge lives.
 static void SGStartExpiryExtender(id bridge, Ivar ivar) {
     if (!bridge || !ivar) return;
     static NSMutableSet<NSString *> *started;
@@ -163,63 +259,92 @@ static void SGStartExpiryExtender(id bridge, Ivar ivar) {
     dispatch_resume(timer);
 }
 
-static void SGHookTokenBridge(Class bridge) {
-    if (!bridge) return;
+static BOOL SGHookTokenBridge(Class bridge) {
+    if (!bridge) return NO;
+    BOOL any = NO;
     NSDate *farFuture = [NSDate dateWithTimeIntervalSinceNow:365 * 24 * 60 * 60];
     SEL expires = NSSelectorFromString(@"expiresAt");
-    Method method = class_getInstanceMethod(bridge, expires);
-    if (method && method_getNumberOfArguments(method) == 2) {
-        char type[2] = {0}; method_getReturnType(method, type, sizeof(type));
-        if (type[0] == '@') method_setImplementation(method, imp_implementationWithBlock(^(id self) {
+    Method method = ownMethod(bridge, expires);
+    if (method && method_getNumberOfArguments(method) == 2 && returnTypeChar(method) == '@') {
+        method_setImplementation(method, imp_implementationWithBlock(^id(id self) {
             (void)self;
             return farFuture;
         }));
+        any = YES;
     }
     SEL setExpires = NSSelectorFromString(@"setExpiresAt:");
-    method = class_getInstanceMethod(bridge, setExpires);
-    if (method && method_getNumberOfArguments(method) == 3) {
-        IMP original = method_getImplementation(method);
+    method = ownMethod(bridge, setExpires);
+    if (method && method_getNumberOfArguments(method) == 3 && returnTypeChar(method) == 'v' && argTypeChar(method, 2) == '@') {
+        void (*original)(id, SEL, id) = (void *)method_getImplementation(method);
         method_setImplementation(method, imp_implementationWithBlock(^(id self, id date) {
             (void)date;
-            ((void (*)(id, SEL, id))original)(self, setExpires, farFuture);
+            original(self, setExpires, farFuture);
         }));
+        any = YES;
     }
     Ivar ivar = class_getInstanceVariable(bridge, "_expiresAt");
     SEL initSelector = NSSelectorFromString(@"init");
-    method = class_getInstanceMethod(bridge, initSelector);
-    if (ivar && method && method_getNumberOfArguments(method) == 2) {
-        char type[2] = {0}; method_getReturnType(method, type, sizeof(type));
-        if (type[0] == '@') {
-            IMP original = method_getImplementation(method);
-            method_setImplementation(method, imp_implementationWithBlock(^id(id self) {
-                id result = ((id (*)(id, SEL))original)(self, initSelector);
-                if (result) {
-                    object_setIvar(result, ivar, farFuture);
-                    SGStartExpiryExtender(result, ivar);
-                }
-                return result;
-            }));
-        }
+    method = ownMethod(bridge, initSelector);
+    if (ivar && method && method_getNumberOfArguments(method) == 2 && returnTypeChar(method) == '@') {
+        id (*original)(id, SEL) = (void *)method_getImplementation(method);
+        method_setImplementation(method, imp_implementationWithBlock(^id(id self) {
+            id result = original(self, initSelector);
+            if (result) {
+                object_setIvar(result, ivar, farFuture);
+                SGStartExpiryExtender(result, ivar);
+            }
+            return result;
+        }));
+        any = YES;
     }
+    if (any) SGAccountDiagNoteSession(@"Token expiry extensions");
+    return any;
 }
 
 __attribute__((constructor)) static void SGInstallSessionProtection(void) {
     if (!SGHidden(SGKeyFakePremium)) return;
+    NSMutableArray<NSString *> *installed = [NSMutableArray array];
+    NSMutableArray<NSString *> *skipped = [NSMutableArray array];
+
     Class auth = NSClassFromString(@"SPTAuthSessionImplementation");
     for (NSString *selector in @[@"logout", @"logoutWithReason:", @"callSessionDidLogoutOnDelegateWithReason:",
                                  @"logWillLogoutEventWithLogoutReason:", @"destroy"]) {
-        SGInstallSessionMethodHooks(auth, selector, [selector hasSuffix:@":"] ? 3 : 2);
+        NSString *tag = [@"SPTAuthSessionImplementation." stringByAppendingString:selector];
+        if (installSessionGuard(auth, selector, [selector hasSuffix:@":"] ? 3 : 2)) [installed addObject:tag];
+        else [skipped addObject:tag];
     }
+
     Class session = NSClassFromString(@"_TtC24Connectivity_SessionImpl18SessionServiceImpl");
-    SGInstallSessionMethodHooks(session, @"automatedLogoutThenLogin", 2);
-    SGInstallUserLogoutHook(session, @"userInitiatedLogout");
-    SGInstallSessionMethodHooks(session, @"sessionDidLogout:withReason:", 4);
+    if (installSessionGuard(session, @"automatedLogoutThenLogin", 2)) [installed addObject:@"SessionServiceImpl.automatedLogoutThenLogin"];
+    else [skipped addObject:@"SessionServiceImpl.automatedLogoutThenLogin"];
+    if (installUserLogoutHook(session, @"userInitiatedLogout")) [installed addObject:@"SessionServiceImpl.userInitiatedLogout"];
+    else [skipped addObject:@"SessionServiceImpl.userInitiatedLogout"];
+    if (installSessionGuard(session, @"sessionDidLogout:withReason:", 4)) [installed addObject:@"SessionServiceImpl.sessionDidLogout:withReason:"];
+    else [skipped addObject:@"SessionServiceImpl.sessionDidLogout:withReason:"];
+
     Class legacy = NSClassFromString(@"SPTAuthLegacyLoginControllerImplementation");
-    SGInstallSessionMethodHooks(legacy, @"sessionDidLogout:withReason:", 4);
-    for (NSString *selector in @[@"destroySession", @"forgetStoredCredentials", @"invalidate"])
-        SGInstallSessionMethodHooks(legacy, selector, 2);
-    SGHookTokenBridge(NSClassFromString(@"_TtC22Authentication_AuthAPIP33_51216C0E0622094D354255A3124BC44D22OauthAccessTokenBridge"));
-    SGHookTokenBridge(NSClassFromString(@"_TtC24Connectivity_SessionImplP33_831B98CC28223E431E21CD27ADD20AF222OauthAccessTokenBridge"));
-    SGHookAbly(NSClassFromString(@"ARTWebSocketTransport"), NSClassFromString(@"ARTSRWebSocket"));
-    SGLog(@"session: protection hooks installed");
+    if (legacy) {
+        if (installSessionGuard(legacy, @"sessionDidLogout:withReason:", 4)) [installed addObject:@"LegacyLogin.sessionDidLogout:withReason:"];
+        for (NSString *selector in @[@"destroySession", @"forgetStoredCredentials", @"invalidate"]) {
+            if (installSessionGuard(legacy, selector, 2)) [installed addObject:[@"LegacyLogin." stringByAppendingString:selector]];
+        }
+    } else {
+        [skipped addObject:@"SPTAuthLegacyLoginControllerImplementation"];
+    }
+
+    NSArray<NSString *> *bridges = @[
+        @"_TtC22Authentication_AuthAPIP33_51216C0E0622094D354255A3124BC44D22OauthAccessTokenBridge",
+        @"_TtC24Connectivity_SessionImplP33_831B98CC28223E431E21CD27ADD20AF222OauthAccessTokenBridge",
+        @"SPTOauthAccessTokenImpl",
+    ];
+    for (NSString *name in bridges) {
+        if (SGHookTokenBridge(NSClassFromString(name))) [installed addObject:name];
+        else [skipped addObject:name];
+    }
+
+    SGHookAbly(NSClassFromString(@"ARTWebSocketTransport"), NSClassFromString(@"ARTSRWebSocket"), installed, skipped);
+    SGLog(@"session: installed=[%@] skipped=[%@]",
+          [installed componentsJoinedByString:@", "],
+          [skipped componentsJoinedByString:@", "]);
+    SGAccountDiagSetHooks(@"Session guards", installed, skipped);
 }

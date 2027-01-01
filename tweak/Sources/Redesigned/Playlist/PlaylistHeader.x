@@ -53,7 +53,7 @@ static BOOL sg_coverViewer;
 static char kCoverKey, kMetaKey, kPlayKey, kLayoutKey, kToolbarKey, kScrimKey, kBarScrimKey;
 static char kShuffleKey, kAddKey, kDownloadKey, kPlainDownloadKey, kInfoKey, kBlockHeightKey, kBlockWatchedKey;
 static char kHeroKey, kHeroHeightKey, kRestPlaneKey, kRowKey, kRowWatchedKey, kMoreKey, kCreatorKey, kPinnedMoreKey, kPinnedDownloadKey, kSortKey, kTitleKey;
-static char kIndependentActionsKey, kListKey;
+static char kIndependentActionsKey, kListKey, kPlaylistNavItemKey, kSuppressedPlayBarItemKey;
 
 typedef void (*SGRHeroMotionAttachFn)(UIView *, UIImageView *);
 typedef void (*SGRHeroMotionContextFn)(UIView *, NSString *);
@@ -394,7 +394,8 @@ void SGRPlaylistHeroClearMotionPoster(UIView *hero) {
 @interface SGRPlaylistFootprint : NSObject
 @property (nonatomic) CGRect available;
 @property (nonatomic) CGSize pageSize;
-@property (nonatomic) CGFloat layoutWidth, containerWidth;
+@property (nonatomic) CGFloat layoutWidth, containerWidth, scrolled;
+@property (nonatomic) BOOL atRest;
 @property (nonatomic, weak) UIWindowScene *scene;
 @end
 @implementation SGRPlaylistFootprint
@@ -408,14 +409,16 @@ static CGRect besideAvailable(UIView *layout, UIView *page, UIView *plane, CGRec
         rest.layoutWidth == layout.bounds.size.width &&
         CGSizeEqualToSize(rest.pageSize, page.bounds.size) &&
         rest.containerWidth == container.bounds.size.width;
-    // Within one viewport a scroll can collapse both header heights. Neither
-    // the smaller heights nor the translated origins are a new resting size.
+    // Within one viewport a scroll can collapse or stretch both header heights. Neither
+    // the smaller/stretched heights nor the translated origins are a new resting size.
     BOOL hasRest = rest && !CGRectIsEmpty(rest.available);
-    if (hasRest && sameViewport && fabs(scrolled) > 0.5) return rest.available;
+    BOOL atRest = hasRest ? (rest.atRest ? fabs(scrolled) <= 0.5 : fabs(scrolled - rest.scrolled) <= 0.5)
+                          : fabs(scrolled) <= 0.5;
+    if (hasRest && sameViewport && !atRest) return rest.available;
 
-    BOOL refitWidth = hasRest && scrolled > 0.5;
+    BOOL refitWidth = hasRest && !atRest;
     if (refitWidth) {
-        // After a resize only horizontal bounds are measurable while collapsed.
+        // After a resize only horizontal bounds are measurable while scrolled.
         available.origin.y = rest.available.origin.y;
         available.size.height = rest.available.size.height;
         if (page) available.size.height = MIN(available.size.height, MAX(0, page.bounds.size.height - available.origin.y));
@@ -435,7 +438,7 @@ static CGRect besideAvailable(UIView *layout, UIView *page, UIView *plane, CGRec
         footprint = CGRectIntersection(footprint, limit);
     }
     if (CGRectIsEmpty(footprint)) footprint = CGRectZero;
-    if (fabs(scrolled) <= 0.5) {
+    if (!CGRectIsEmpty(footprint) && (atRest || !hasRest)) {
         if (!rest) {
             rest = [SGRPlaylistFootprint new];
             objc_setAssociatedObject(layout, &key, rest, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -444,6 +447,8 @@ static CGRect besideAvailable(UIView *layout, UIView *page, UIView *plane, CGRec
         rest.layoutWidth = layout.bounds.size.width;
         rest.pageSize = page.bounds.size;
         rest.containerWidth = container.bounds.size.width;
+        rest.atRest = fabs(scrolled) <= 0.5;
+        rest.scrolled = rest.atRest ? 0 : scrolled;
         rest.available = footprint;
     }
     return footprint;
@@ -946,6 +951,64 @@ static UIView *blockIn(UIView *layout, UIView *cover, UIView *fullbleed) {
     return block;
 }
 
+// Spotify 9.2.6 anchors a Liquid Glass play button into FTPViewController's UINavigationBar once the header
+// scrolls off screen (NavigationUI_PlayButtonAnchoringKit.NavigationBarPlayButtonController), where it lands
+// directly over the redesign's pinned ⋯ button. Stop it at the header's handoff and keep any anchored play
+// UIBarButtonItem hidden on playlist pages.
+static Class playButtonClass(void) {
+    static Class cls;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cls = NSClassFromString(@"_TtC28EncoreConsumerMobile_BaseKit14PlayButtonView"); });
+    return cls;
+}
+
+static UIView *anchoredPlayWrapper(UIView *view) {
+    UIView *v = view;
+    for (NSUInteger depth = 0; v && depth < 6; depth++, v = v.superview) {
+        if (SGClassNamed(v.class, @"PlayButtonAnchoringKit")) return v;
+        if ([v isKindOfClass:UINavigationBar.class]) break;
+    }
+    return nil;
+}
+
+static BOOL isAnchoredPlayBarItem(UIBarButtonItem *item) {
+    UIView *custom = item.customView;
+    if (!custom) return NO;
+    if (SGClassNamed(custom.class, @"PlayButtonAnchoringKit")) return YES;
+    Class cls = playButtonClass();
+    if (!cls) return NO;
+    return SGFirstView(custom, ^BOOL(UIView *v) {
+        return [v isKindOfClass:cls];
+    }) != nil;
+}
+
+static void suppressAnchoredPlayBarItem(UIBarButtonItem *item) {
+    if (!item) return;
+    objc_setAssociatedObject(item, &kSuppressedPlayBarItemKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SGRConcealView(item.customView);
+    if (@available(iOS 16.0, *)) {
+        if (!item.hidden) item.hidden = YES;
+    }
+}
+
+static UIViewController *pageControllerOf(UIView *page) {
+    for (UIResponder *r = page; r; r = r.nextResponder) {
+        if ([r isKindOfClass:UIViewController.class]) return (UIViewController *)r;
+    }
+    return nil;
+}
+
+static void suppressPlaylistNavPlayButtons(UIViewController *vc) {
+    UINavigationItem *navItem = vc.navigationItem;
+    if (!navItem) return;
+    objc_setAssociatedObject(navItem, &kPlaylistNavItemKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    for (UIBarButtonItem *item in navItem.rightBarButtonItems) {
+        if (isAnchoredPlayBarItem(item)) suppressAnchoredPlayBarItem(item);
+    }
+    UIBarButtonItem *single = navItem.rightBarButtonItem;
+    if (single && isAnchoredPlayBarItem(single)) suppressAnchoredPlayBarItem(single);
+}
+
 static void applyHeader(UIView *layout) {
     UIViewController *headerVC = SGRPlaylistHeaderOf(layout);
     UIView *headerRoot = headerVC.viewIfLoaded;
@@ -968,6 +1031,7 @@ static void applyHeader(UIView *layout) {
     CGRect stacked;
     SGRHeaderInfo *info = applyInfo(block, headerRoot, headerVC, &stacked);
     UIView *page = SGRPlaylistPageOf(layout);
+    suppressPlaylistNavPlayButtons(pageControllerOf(page));
     UIScrollView *scroll = (UIScrollView *)SGFindRemembered(page, &kListKey, ^BOOL(UIView *v) {
         return [v isKindOfClass:UIScrollView.class] &&
             ([v.accessibilityIdentifier isEqualToString:SGRPlaylistListIdentifier] ||
@@ -998,8 +1062,12 @@ static void applyHeader(UIView *layout) {
     CGFloat top = cover ? CGRectGetMinY(cover.frame) : 0;
     CGRect available = CGRectMake(20, top, layout.bounds.size.width - 40,
         CGRectGetMaxY(block.frame) - top - SGRHeaderInfoBottom);
-    if (tabletCover) available = besideAvailable(layout, page, plane, available,
-        scroll.contentOffset.y + scroll.adjustedContentInset.top);
+    if (tabletCover) {
+        CGFloat restOffset = scroll ? SGRPlaylistRestingOffset(scroll) : 0;
+        if (scroll && !isfinite(restOffset)) restOffset = -scroll.adjustedContentInset.top;
+        CGFloat scrolled = scroll ? scroll.contentOffset.y - restOffset : 0;
+        available = besideAvailable(layout, page, plane, available, scrolled);
+    }
     __weak UIView *weakLayout = layout;
     SGRMirrorButton *more = objc_getAssociatedObject(page, &kPinnedMoreKey);
     SGRMirrorButton *download = objc_getAssociatedObject(page, &kPinnedDownloadKey);
@@ -1064,7 +1132,14 @@ static UIView *layoutIn(UIView *root) {
 - (void)layoutSubviews {
     %orig;
     UIView *button = (UIView *)self;
-    if (button.layer.hidden || ![button.accessibilityIdentifier isEqualToString:@"header-play-button"]) return;
+    if (button.layer.hidden) return;
+    UIView *anchored = anchoredPlayWrapper(button);
+    if (anchored) {
+        SGRConcealView(anchored);
+        SGRConcealView(button);
+        return;
+    }
+    if (![button.accessibilityIdentifier isEqualToString:@"header-play-button"]) return;
     if (SGRPlaylistHeaderOf(button)) {
         SGRConcealView(button);
         // The play button can arrive after showPlaylist ran with no source; refresh so the mod capsule appears.
@@ -1072,6 +1147,35 @@ static UIView *layoutIn(UIView *root) {
         while (layout && !SGRPlaylistHeaderOf(layout)) layout = layout.superview;
         if (layout) applyHeader(layout);
     }
+}
+%end
+
+%hook UINavigationItem
+- (void)setRightBarButtonItems:(NSArray<UIBarButtonItem *> *)items animated:(BOOL)animated {
+    if (objc_getAssociatedObject(self, &kPlaylistNavItemKey)) {
+        for (UIBarButtonItem *item in items) {
+            if (isAnchoredPlayBarItem(item)) suppressAnchoredPlayBarItem(item);
+        }
+    }
+    %orig;
+}
+
+- (void)setRightBarButtonItem:(UIBarButtonItem *)item animated:(BOOL)animated {
+    if (objc_getAssociatedObject(self, &kPlaylistNavItemKey) && isAnchoredPlayBarItem(item)) {
+        suppressAnchoredPlayBarItem(item);
+    }
+    %orig;
+}
+%end
+
+%hook UIBarButtonItem
+- (void)setHidden:(BOOL)hidden {
+    if (!hidden && (objc_getAssociatedObject(self, &kSuppressedPlayBarItemKey) || isAnchoredPlayBarItem(self))) {
+        SGRConcealView(self.customView);
+        %orig(YES);
+        return;
+    }
+    %orig;
 }
 %end
 
@@ -1088,6 +1192,11 @@ static UIView *layoutIn(UIView *root) {
     %orig;
     UIView *layout = layoutIn(((UIViewController *)self).viewIfLoaded);
     if (layout) applyHeader(layout);
+}
+
+// Do not hand Spotify's header play button to NavigationBarPlayButtonController for Liquid Glass scroll anchoring.
+- (UIView *)liquidGlassPlayButtonView {
+    return nil;
 }
 
 %end

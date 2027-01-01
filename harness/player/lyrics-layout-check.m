@@ -11,8 +11,11 @@ static char kColumnKey;
 static CGRect artworkArea, artworkCover;
 static const CGFloat SGRSideMargin = 24, SGRGrid = 8;
 static CGRect SGFrameIn(UIView *view, UIView *host) { return [view convertRect:view.bounds toView:host]; }
+static CGRect artworkVideo;
+static BOOL hasArtworkVideo;
 static CGRect SGRPlayerArtworkAreaIn(UIView *host) { return artworkArea; }
 static CGRect SGRPlayerCoverFrameIn(UIView *host) { return artworkCover; }
+static CGRect SGRPlayerVideoAreaIn(UIView *host) { return hasArtworkVideo ? artworkVideo : CGRectNull; }
 static BOOL wideIn(UIView *host) { return NO; }
 static CGRect wideColumn(UIView *host) { return CGRectZero; }
 static BOOL sg_alone, sg_queuePage, sg_open, sg_wide;
@@ -469,6 +472,19 @@ int main(void) {
             }
         }
         NSLog(@"PASS lyric viewport stays at {0,186,393,420} throughout cover paging");
+        // Video in the cover's place hides the cover cell: the lyrics still lay out off the video band.
+        CGRect savedArea = artworkArea, savedCover = artworkCover;
+        artworkArea = artworkCover = CGRectNull;
+        artworkVideo = CGRectMake(0, 159, 393, 226);
+        hasArtworkVideo = YES;
+        SGRLyricsLayout videoLayout = layoutIn(host, NO);
+        if (!videoLayout.ok || videoLayout.stage.size.height < 60 || CGRectIsNull(videoLayout.cover))
+            HARNESS_FAIL(@"video playing: no lyric layout (ok %d stage %@ cover %@)", videoLayout.ok,
+                         NSStringFromCGRect(videoLayout.stage), NSStringFromCGRect(videoLayout.cover));
+        artworkArea = savedArea;
+        artworkCover = savedCover;
+        hasArtworkVideo = NO;
+        NSLog(@"PASS lyrics lay out off the visible video band when the cover cell is hidden");
         // A newly laid-out row was not in the original fade set; it must stay hidden and wake only if it fits.
         UIView *volume = [UIView new];
         sg_alone = YES;

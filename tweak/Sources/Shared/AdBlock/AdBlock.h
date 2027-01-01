@@ -47,6 +47,9 @@ NSData *SGPatchBootstrap(NSData *body);
 // nil when the bytes are not that message.
 NSData *SGPatchAccountAttributes(NSData *body);
 NSData *SGPatchRemoteConfiguration(NSData *body);
+// The ResolveResponse with scope.name set to true, added when the server sent none; nil when the bytes are not
+// that message.
+NSData *SGForceRemoteBool(NSData *body, NSString *scope, NSString *name);
 // Premium plan endpoints: the "Your plan" row, its badge and the plan overview page, rewritten so they show the
 // spoofed Premium plan instead of Free and its upsells. nil when the row body does not parse.
 NSData *SGPatchPremiumPlanRow(NSData *body);
@@ -57,11 +60,26 @@ NSDictionary<NSString *, NSString *> *SGPremiumProductStateValues(void);
 NSString *SGPremiumProductStateValue(NSString *key);
 // OfflineCompanion.m: Pixie's standalone nebula transformer; no envelope interception.
 BOOL SGOfflineCompanionLoaded(void);
+// Whether the loaded Pixie companion's build patched Spotify for Offline Backup.
+BOOL SGOfflineBackupPatched(void);
 NSData *SGPatchOfflineAccountAttributes(NSData *body, BOOL *recognized);
 
 // Feeds.m: a browsita, casita or scrollsita feed with its ad sections taken out; nil when there
 // were none, or the bytes were not the shape expected.
 NSData *SGStripFeed(NSData *body);
+
+// SessionProtection.m: temporarily allows a main-thread sign-out for 15 seconds.
+void SGAllowSignOutOnce(void);
+
+// AccountDiagnostics.m: per-launch hook status, rewrite/session counters and the Premium, ads & privacy
+// diagnostics/live-config pages.
+void SGAccountDiagSetHooks(NSString *group, NSArray<NSString *> *installed, NSArray<NSString *> *skipped);
+void SGAccountDiagNoteRewrite(NSString *kind);
+void SGAccountDiagNoteSession(NSString *kind);
+void SGAccountDiagCaptureRawAccount(NSString *product, NSString *catalogue, NSString *type, NSString *ads);
+NSDictionary<NSString *, id> *SGAccountDiagSnapshot(void);
+UIViewController *SGAccountDiagnosticsPage(void);
+UIViewController *SGAccountLiveConfigPage(void);
 
 // The Premium, ads & privacy page: these switches, the ad flags they lock, telemetry, the counters.
 UIViewController *SGAdsSettingsPage(void);

@@ -12,6 +12,7 @@
 #import "OfflineFlags.h"
 #import "TrackDownload.h"
 #import "OfflineConfig.h"
+#import "OfflineBackup.h"
 #import "NativeOffline.h"
 #import "TrackJournal.h"
 #import "AudioProbeUI.h"
@@ -154,7 +155,7 @@ static NSDictionary *SAPSourceReport(void) {
     NSArray *ports = [AVAudioSession.sharedInstance.currentRoute.outputs valueForKey:@"portName"];
     NSString *route = [ports componentsJoinedByString:@", "];
     NSDictionary *report = @{
-        @"probe_version": @91,@"pixie_build":@SAP_SPOTIFY_VERSION "-v1.4-offline-manager33-track-cache-export-build055",@"audio_export":SAPTrackExportReport(),@"pixie_revision":@SAP_BUILD_REVISION,@"spotihoe_source_commit":@SAP_SPOTIHOE_SOURCE_COMMIT,
+        @"probe_version": @91,@"pixie_build":SAPOfflineBackupPatched()?@SAP_SPOTIFY_VERSION "-v1.5-offline-backup-manager":@SAP_SPOTIFY_VERSION "-v1.4-offline-manager33-track-cache-export-build055",@"audio_export":SAPTrackExportReport(),@"pixie_revision":@SAP_BUILD_REVISION,@"spotihoe_source_commit":@SAP_SPOTIHOE_SOURCE_COMMIT,
         @"diagnostics_enabled":@(SAPDiagnosticsEnabled()), @"backend_ready": @(s.backendReady), @"pcm_confirmed": @(s.pcmConfirmed),
         @"au_set_calls": @(s.setPropertyCalls), @"au_callback_attempts": @(s.callbackAttempts),
         @"au_last_scope": @(s.lastCallbackScope), @"au_last_type": fourcc(s.lastComponentType),

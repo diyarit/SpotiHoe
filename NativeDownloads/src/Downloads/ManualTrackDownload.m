@@ -290,7 +290,7 @@ static void queryItem(void) {
         if (itemFound && nativeState == 3) {
             phase = @"verifying"; detail = SAPL(@"settings.pixie.track.checking_again",@"Spotify reported the track as downloaded. Checking its status again");
             if (++consecutiveComplete >= 2) {
-                finish(@"completed", [NSString stringWithFormat:SAPL(@"settings.pixie.track.downloaded_format",@"Spotify twice reported “%@” as downloaded. Offline playback has not been tested. No separate audio file was created."), title]); return;
+                finish(@"completed", [NSString stringWithFormat:SAPL(@"settings.pixie.track.downloaded_format",@"“%@” is saved in Spotify's offline storage. No separate audio file was created."), title]); return;
             }
         } else {
             consecutiveComplete = 0;
@@ -450,9 +450,15 @@ void SAPInstallTrackDownloader(void) {
 void SAPDownloadCurrentTrack(void (^message)(NSString *)) {
     if(!SAPRuntimeProfileAdmitted()){if(message)message(SAPL(@"settings.pixie.native.unsupported_profile",@"Pixie is not enabled for this exact Spotify profile."));return;}
     SAPInstallTrackDownloader();
-    id state = SAPTransportObject(SAPTransportPlayer(), @"state"), track = SAPTransportObject(state, @"track"), uri = SAPTransportObject(track, @"URI");
+    id state = SAPTransportCurrentPlayerState(), track = SAPTransportObject(state, @"track"), uri = SAPTransportObject(track, @"URI");
     NSString *urlString = [uri isKindOfClass:NSURL.class] ? [uri absoluteString] : [uri isKindOfClass:NSString.class] ? uri : nil;
     NSString *trackTitle = SAPTransportObject(track, @"trackTitle");
+    if (!SAPIsMusicTrackURI(urlString)) {
+        SAP_JOURNAL_ACTION(@"single_track_rejected",@{@"reason":@"current_track_uri_unavailable",
+            @"player_available":@(SAPTransportPlayer()!=nil),@"state_available":@(state!=nil),@"track_available":@(track!=nil)});
+        if (message) message(SAPL(@"settings.pixie.track.cannot_identify_current",@"Could not identify the current music track. Start it on this iPhone and try again."));
+        return;
+    }
     SAPDownloadTrack(urlString,trackTitle,message);
 }
 void SAPDownloadTrack(NSString *uri,NSString *trackName,void (^message)(NSString *)) {
@@ -520,9 +526,14 @@ void SAPDownloadCurrentAlbum(void (^message)(NSString *)) {
     if(!SAPRuntimeProfileAdmitted()){if(message)message(SAPL(@"settings.pixie.native.unsupported_profile",@"Pixie is not enabled for this exact Spotify profile."));return;}
     SAPInstallTrackDownloader();
     SAPTraceID trace=SAPTraceCurrentOperation();if(!trace&&SAPTraceIsActive())trace=SAPTraceBegin(@"download_current_album",@"pixie_api",@{});
-    id state = SAPTransportObject(SAPTransportPlayer(), @"state"), track = SAPTransportObject(state, @"track");
+    id state = SAPTransportCurrentPlayerState(), track = SAPTransportObject(state, @"track");
     id value = SAPTransportObject(track, @"albumURI");
-    NSString *albumURI = [value isKindOfClass:NSURL.class] ? [value absoluteString] : value;
+    NSString *albumURI = [value isKindOfClass:NSURL.class] ? [value absoluteString] : [value isKindOfClass:NSString.class] ? value : nil;
+    if (!validAlbumURI(albumURI)) {
+        id metadata = SAPTransportObject(track, @"metadata");
+        id metaAlbum = [metadata isKindOfClass:NSDictionary.class] ? metadata[@"album_uri"] : nil;
+        if ([metaAlbum isKindOfClass:NSString.class]) albumURI = metaAlbum;
+    }
     if (!validAlbumURI(albumURI)) {
         SAP_JOURNAL_ACTION(@"album_rejected",@{@"reason":@"current_album_uri_unavailable"});
         if (message) message(SAPL(@"settings.pixie.album.cannot_identify_current",
@@ -641,7 +652,7 @@ void SAPDownloadCurrentAlbum(void (^message)(NSString *)) {
 }
 void SAPVerifyCurrentTrack(void (^message)(NSString *)) {
     if(!SAPRuntimeProfileAdmitted()){if(message)message(SAPL(@"settings.pixie.native.unsupported_profile",@"Pixie is not enabled for this exact Spotify profile."));return;}
-    id value=SAPTransportObject(SAPTransportObject(SAPTransportObject(SAPTransportPlayer(),@"state"),@"track"),@"URI");
+    id value=SAPTransportObject(SAPTransportObject(SAPTransportCurrentPlayerState(),@"track"),@"URI");
     NSString *uri=[value isKindOfClass:NSURL.class]?[value absoluteString]:[value isKindOfClass:NSString.class]?value:nil;
     if(![uri hasPrefix:@"spotify:track:"]) {SAP_JOURNAL_ACTION(@"verify_track_rejected",@{@"reason":@"current_track_uri_unavailable"});if(message)message(SAPL(@"settings.pixie.track.current_not_identified",@"The current music track is not identified."));return;}
     SAP_JOURNAL_ACTION(@"verify_track_requested",@{@"track_uri":uri});

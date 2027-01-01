@@ -5,11 +5,12 @@
 @class UIViewController;
 @interface SGModRow : NSObject
 @property NSString *key;
-@property NSString *title, *warning;
+@property NSString *title, *subtitle, *warning;
 @property (copy) void (^changed)(BOOL on);
 @property (copy) UIViewController *(^page)(void);
 @property (copy) NSString *(^value)(void);
 @property (copy) void (^action)(void);
+@property (copy) BOOL (^visible)(void);
 @end
 @implementation SGModRow
 @end
@@ -50,6 +51,7 @@ static SGModRow *SGActionRow(NSString *title, NSString *detail, void (^action)(v
     SGModRow *row = [SGModRow new]; row.title = title; row.action = action; return row;
 }
 #define SGSearchIdentified(row, identifier) (row)
+static SGModRow *SGSearchKeywords(SGModRow *row, NSString *keywords) { (void)keywords; return row; }
 #define SGWithSymbol(row, symbol) (row)
 #define SGOptionRow(title, subtitle, key) SGFlagRow(title, key)
 #define SGKeyFakePremium @"premium"
@@ -66,6 +68,9 @@ static NSUInteger SGAdBlockCount(NSString *label) { return ads; }
 static NSUInteger SGAdBlockChecked(NSString *label) { return 10; }
 static NSUInteger SGBlockedCount(NSString *label) { return 4; }
 static void SGResetAdBlock(void) { ads = 0; }
+static BOOL SGHidden(NSString *key) { (void)key; return NO; }
+static void SGAllowSignOutOnce(void) {}
+static UIViewController *SGAccountDiagnosticsPage(void) { return [UIViewController new]; }
 static NSString *lastRestartMessage;
 static void SGOfferRestart(NSString *message) { lastRestartMessage = message; }
 // The removed key is last, so each runtime can expose its own table length.

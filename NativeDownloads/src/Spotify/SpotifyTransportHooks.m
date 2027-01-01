@@ -66,8 +66,19 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
             if (!SAPTransportSignature(cls, command, 4, 'v', &method)) continue;
             IMP original = method_getImplementation(method);
             putHook(cls, command, method, ^(id self, id first, id second) {
-                SAPTransportSetPlayer(self); ((void (*)(id, SEL, id, id))original)(self, command, first, second);
+                SAPTransportSetPlayer(self);
+                if ([name isEqual:@"globalPlayerSubscription:gotStateUpdate:"]) SAPTransportObservePlayerState(second);
+                ((void (*)(id, SEL, id, id))original)(self, command, first, second);
                 if (SAPDiagnosticsEnabled() && [name isEqual:@"globalPlayerSubscription:gotStateUpdate:"]) SAPObservePlayerState(second);
+            }, names);
+        }
+        SEL emitSel = NSSelectorFromString(@"emitStateUpdate:oldState:observer:");
+        if (SAPTransportSignature(cls, emitSel, 5, 'v', &method)) {
+            IMP original = method_getImplementation(method);
+            putHook(cls, emitSel, method, ^(id self, id nextState, id oldState, id observer) {
+                SAPTransportSetPlayer(self);
+                SAPTransportObservePlayerState(nextState);
+                ((void (*)(id, SEL, id, id, id))original)(self, emitSel, nextState, oldState, observer);
             }, names);
         }
         for (NSString *name in @[@"SPTEsperantoTransportBridgeImpl", @"SPTEsperantoCosmosTransport"]) {

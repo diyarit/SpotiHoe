@@ -18,14 +18,21 @@ NSData *SGPatchCustomize(NSData *data) { return data; }
 NSData *SGPatchBootstrap(NSData *data) { return data; }
 NSData *SGPatchAccountAttributes(NSData *data) { return data; }
 NSData *SGPatchRemoteConfiguration(NSData *data) { return data; }
+NSData *SGForceRemoteBool(NSData *data, NSString *scope, NSString *name) { return data; }
 NSData *SGPatchPremiumPlanRow(NSData *data) { return data; }
 NSData *SGPatchPremiumBadge(NSData *data) { return data; }
 NSData *SGPatchPlanOverview(NSData *data) { return data; }
 NSDictionary<NSString *, NSString *> *SGPremiumProductStateValues(void) { return nil; }
 NSString *SGPremiumProductStateValue(NSString *key) { return nil; }
 BOOL SGOfflineCompanionLoaded(void) { return NO; }
+BOOL SGOfflineBackupPatched(void) { return NO; }
 NSData *SGPatchOfflineAccountAttributes(NSData *data, BOOL *recognized) { if (recognized) *recognized = NO; return data; }
 NSData *SGStripFeed(NSData *data) { return data; }
+void SGAccountDiagSetHooks(NSString *group, NSArray<NSString *> *installed, NSArray<NSString *> *skipped) { (void)group; (void)installed; (void)skipped; }
+void SGAccountDiagNoteRewrite(NSString *kind) { (void)kind; }
+void SGAccountDiagNoteSession(NSString *kind) { (void)kind; }
+void SGAccountDiagCaptureRawAccount(NSString *product, NSString *catalogue, NSString *type, NSString *ads) { (void)product; (void)catalogue; (void)type; (void)ads; }
+NSDictionary<NSString *, id> *SGAccountDiagSnapshot(void) { return @{}; }
 
 @interface ProbeTask : NSURLSessionTask
 @property NSURLRequest *current;

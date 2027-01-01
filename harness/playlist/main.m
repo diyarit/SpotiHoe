@@ -1256,6 +1256,43 @@ static void buildLikedSongs(UIViewController *page, UIScrollView *list, CGFloat 
                     HARNESS_CHECK(!info.sgr_coverBeside && !cover.layer.hidden && !cover.layer.mask);
                     HARNESS_CHECK(picture.hidden && hero.layer.mask && scrim.hidden);
                     SGSetEnabled(SGRKeyCoverBeside, YES);
+                    // Non-zero resting offset (Find toolbar reserved = 134pt): scrolling up through 0 and
+                    // scrolling down to collapse must keep Cover Beside locked and Spotify's cover concealed.
+                    CGFloat reserved = 134;
+                    list.contentInset = UIEdgeInsetsMake(height + reserved, 0, 0, 0);
+                    header.frame = CGRectMake(0, -reserved, width, height + reserved);
+                    contentContainer.frame = CGRectMake(0, -reserved, width, height + reserved);
+                    contentView.frame = CGRectMake(0, reserved, width, height);
+                    headerLayout.frame = CGRectMake(0, reserved, width, height);
+                    clipping.frame = headerLayout.bounds;
+                    background.frame = clipping.bounds;
+                    wash.frame = background.bounds;
+                    layout.frame = CGRectMake(0, 0, width, height);
+                    block.frame = restBlock;
+                    list.contentOffset = CGPointMake(0, reserved - list.adjustedContentInset.top);
+                    [layout setNeedsLayout];
+                    [layout layoutIfNeeded];
+                    HARNESS_CHECK(info.sgr_coverBeside && cover.layer.hidden);
+                    CGRect lockedBeside = [[hero valueForKey:@"besideFrame"] CGRectValue];
+                    HARNESS_CHECK(!CGRectIsEmpty(lockedBeside));
+                    for (NSNumber *delta in @[@-60, @-134, @-180, @0, @120, @240]) {
+                        CGFloat d = delta.doubleValue;
+                        header.frame = CGRectMake(0, -reserved - d, width, height + reserved);
+                        CGFloat visibleH = d > 0 ? MAX(80, height - d) : height - d;
+                        headerLayout.frame = CGRectMake(0, reserved + d, width, visibleH);
+                        clipping.frame = headerLayout.bounds;
+                        background.frame = clipping.bounds;
+                        wash.frame = CGRectMake(0, 0, width, visibleH);
+                        layout.frame = CGRectMake(0, 0, width, d > 0 ? visibleH : height);
+                        block.frame = CGRectOffset(restBlock, 0, d > 0 ? -d : 0);
+                        list.contentOffset = CGPointMake(0, reserved + d - list.adjustedContentInset.top);
+                        [layout setNeedsLayout];
+                        [layout layoutIfNeeded];
+                        HARNESS_CHECK(info.sgr_coverBeside);
+                        HARNESS_CHECK(cover.layer.hidden);
+                        HARNESS_CHECK(!CGRectIsEmpty([[hero valueForKey:@"besideFrame"] CGRectValue]));
+                    }
+                    list.contentInset = UIEdgeInsetsZero;
                 }
             }
             NSLog(@"[harness] PASS playlist landscape entry, portrait and rotation back to landscape");

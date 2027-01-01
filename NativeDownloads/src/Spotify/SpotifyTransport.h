@@ -28,6 +28,9 @@ id SAPProvenTransport(void);
 id SAPCurrentTransport(void);
 id SAPTransportPlayer(void);
 void SAPTransportSetPlayer(id player);
+void SAPTransportObservePlayerState(id state);
+id SAPTransportCurrentPlayerState(void);
+__attribute__((visibility("default"))) void SAPRegisterCurrentPlayer(id player, id state);
 NSArray *SAPInstallSpotifyTransportHooks(void);
 NSDictionary *SAPTransportWatchReport(void);
 void SAPInvokeServiceOnce(NSString *serviceName,NSString *method,NSData *payload,

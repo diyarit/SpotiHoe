@@ -74,6 +74,23 @@ int main(void) {
         [store removeObjectForKey:fromKey];
         [store removeObjectForKey:toKey];
 
+        // Recommended switches are on while unset, still respect an explicit off, and stay off after a stock reset.
+        NSString *recommended = @"spotihoe.adblock.premium";
+        [store removeObjectForKey:recommended];
+        [store removeObjectForKey:SGKeyStock];
+        SGPrefsChanged();
+        HARNESS_CHECK(SGHidden(recommended));
+        [store setBool:NO forKey:recommended];
+        HARNESS_CHECK(!SGHidden(recommended));
+        [store removeObjectForKey:recommended];
+        [store setBool:YES forKey:SGKeyStock];
+        SGPrefsChanged();
+        HARNESS_CHECK(!SGHidden(recommended));
+        [store removeObjectForKey:SGKeyStock];
+        [store removeObjectForKey:recommended];
+        SGPrefsChanged();
+        HARNESS_CHECK(SGHidden(recommended));
+
         HARNESS_CHECK(SGFlag(flag, YES));
         runOnOtherThread(^{ [store setBool:NO forKey:flag]; });
         HARNESS_CHECK(!SGFlag(flag, YES));

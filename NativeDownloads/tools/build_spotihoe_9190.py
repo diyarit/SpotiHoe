@@ -29,6 +29,8 @@ from patch_key_request_mode import trampoline as key_code, _offset
 from patch_native_trace import trampoline as trace_code
 from patch_layout import validate_allocations
 from patch_lyrics_offline_cache import patch as patch_lyrics_offline_cache, find as find_offline_lyrics_patch
+from patch_offline_access_default import patch as patch_offline_access, reject_existing as reject_offline_access
+from patch_offline_backup_default import patch as patch_offline_backup, find as find_offline_backup
 import patch_export
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +62,26 @@ def prepare_native(native, profile=V9190):
     key["implementation"] = "verified static observation boundary restores fixed w2=0 before the original indirect call"
     key["configuration_source"] = "verified_static_trace_argument"
     return patched, audio, limits, key, native_trace
+
+
+def offline_backup(executable):
+    """Both Offline Backup defaults, or neither: without the access default the core turns Offline access on by
+    itself, the server refuses that token (7028) and every download is removed."""
+    patched, access = patch_offline_access(executable)
+    patched, backup = patch_offline_backup(patched)
+    applied = access["applied"] and backup["applied"]
+    if not applied:
+        access, backup = (_withheld(report) for report in (access, backup))
+        patched = executable
+    return patched, {"applied": applied, "access_default": access, "backup_default": backup}
+
+
+def _withheld(report):
+    """A default that matched but does not ship, because the other one did not apply."""
+    if not report["applied"]:
+        return report
+    return {"applied": False, "reason": "matched, but withheld: both defaults apply or neither",
+            "matched_sites": report["sites"]}
 
 
 def prepare_foundation(native, profile):
@@ -103,6 +125,8 @@ def reject_native_overlay(native, segments):
                 raise ValueError("Existing Pixie instruction patch or partial overlay")
     if find_offline_lyrics_patch(native)[1]:
         raise ValueError("Existing Pixie instruction patch or partial overlay")
+    reject_offline_access(native)
+    find_offline_backup(native)
 
 
 def app_members(app):
@@ -299,6 +323,7 @@ def main():
         output = output or ROOT.parent / "out" / artifact_name((ROOT.parent / "version.txt").read_text().strip(), profile)
     patched, exports = patch_export.patch(patched, profile)
     patched, offline_lyrics = patch_lyrics_offline_cache(patched, profile.version)
+    patched, backup = offline_backup(patched)
     spotihoe = args.spotihoe_dylib.resolve() if args.spotihoe_dylib else None
     if spotihoe:
         run("codesign", "--verify", "--strict", spotihoe)
@@ -324,7 +349,8 @@ def main():
         if args.kit:
             copy_prebuilt_companion(companion, args.kit, profile, offline_lyrics_patched=offline_lyrics["applied"])
         else:
-            build_companion(companion, temporary, profile, offline_lyrics_patched=offline_lyrics["applied"])
+            build_companion(companion, temporary, profile, offline_lyrics_patched=offline_lyrics["applied"],
+                            offline_backup_patched=backup["applied"])
         binary = temporary / "Spotify"
         # Preserve cyan's existing application entitlements, including App Groups.
         entitlement_file = temporary / "entitlements.plist"
@@ -367,7 +393,7 @@ def main():
     print(json.dumps({**result,
                       "spotify_uuid": profile.main_uuid.hex(), "audio_imports": audio,
                       "native_limits": limits, "key_request_mode": key, "native_observation": native_trace,
-                      "export": exports, "offline_lyrics": offline_lyrics}, indent=2))
+                      "export": exports, "offline_lyrics": offline_lyrics, "offline_backup": backup}, indent=2))
 
 
 if __name__ == "__main__":

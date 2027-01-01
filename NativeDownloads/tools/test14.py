@@ -69,6 +69,7 @@ FIXTURES = (
     Fixture("offline_library_catalog", "library", ("OfflineLibraryCatalog.m", "WireProto.m", "offline_library_catalog.m")),
     Fixture("offline_catalog_transport", "transport", ("OfflineLibraryCatalog.m", "SpotifyTransportRegistry.m", "SpotifyServiceCalls.m", "SpotifyTransportHooks.m", "WireProto.m", "offline_catalog_transport.m"), scenarios=tuple((s,) for s in ("candidate_churn", "service_route", "stream_route", "method_route", "slow_route", "cancel_reopen", "cancel_late_route", "service_isolation", "invalid_proof", "weak_route", "bridge_last", "late_reply", "cancel_before_send", "exhaustion", "stream_once", "persisted_route", "persisted_invalid"))),
     Fixture("offline_lyrics", "transport", ("OfflineLyrics.m", "WireProto.m", "offline_lyrics.m"), defines=("SAP_OFFLINE_LYRICS_PATCHED=1",)),
+    Fixture("offline_backup", "transport", ("OfflineBackup.m", "SpotifyCommands.m", "WireProto.m", "offline_backup.m"), scenarios=((), ("hidden",))),
     Fixture("spotify_cache_clear", "library", ("SpotifyCacheClear.m", "WireProto.m", "spotify_cache_clear.m"), scenarios=tuple((s,) for s in ("normal", "stats_unreadable", "error", "not_invoked", "busy"))),
     Fixture("offline_library_delete", "library", ("OfflineLibraryDelete.m", "WireProto.m", "offline_library_delete.m")),
     Fixture("offline_library_export", "library", ("OfflineLibraryExport.m", "export_status_stub.m", "offline_library_export.m")),
@@ -91,8 +92,9 @@ FIXTURES = (
     Fixture("audio_probe_unadmitted", "audio", ("AudioProbe.c", "test_probe_unadmitted.c"), diagnostics=True, frameworks=("Foundation", "AudioToolbox"), admitted=False),
     Fixture("av_hooks", "audio", ("AudioProbe.c", "AVAudioHooks.m", "av_hooks.m"), diagnostics=True, frameworks=("Foundation", "AudioToolbox", "AVFoundation", "CoreMedia")),
     Fixture("host_executable_image", "config", ("NativeAdmission.m", "host_executable_image.m"), admitted=None),
-    Fixture("offline_flags", "config", ("OfflineFlags.m", "offline_flags.m"), diagnostics=True),
+    Fixture("offline_flags", "config", ("OfflineFlags.m", "OfflineConfig.m", "offline_flags.m"), diagnostics=True),
     Fixture("offline_config", "config", ("OfflineConfig.m", "offline_config.m"), diagnostics=True),
+    Fixture("offline_config_backup", "config", ("OfflineConfig.m", "offline_config.m"), diagnostics=True, defines=("SAP_OFFLINE_BACKUP_PATCHED=1",), scenarios=(("backup",),)),
     Fixture("download_evidence", "config", ("download_evidence.m",)),
     Fixture("journal_lazy_payload", "diagnostics", ("journal_lazy_payload.m",)),
     Fixture("native_setup_status", "config", ("NativeSetupStatus.m", "native_setup_status.m")),
@@ -199,6 +201,11 @@ def run_fixture(test: Fixture, build: Path, sanitize: bool):
         (folder / "PageContractControllers.inc").write_text("".join(declarations))
         command.append("-I" + str(folder))
     if test.name == "native_download_quality":command.append("-Wl,-export_dynamic")
+    if test.name == "offline_backup":
+        import plistlib
+        info = folder / "Info.plist"
+        info.write_bytes(plistlib.dumps({"CFBundleShortVersionString": "9.2.6"}))
+        command.append(f"-Wl,-sectcreate,__TEXT,__info_plist,{info}")
     if test.name == "offline_library_refresh":
         # Execute the actual UIKit controller's state/lifecycle methods on the
         # host. Only presentation and transport boundaries are stand-ins.
