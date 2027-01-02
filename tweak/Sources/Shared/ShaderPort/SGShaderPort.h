@@ -51,7 +51,8 @@ void SGShaderPortChanged(void);
 @property (nonatomic, copy) NSString *identifier;   // package id, or standalone file stem
 @property (nonatomic, copy) NSString *name;         // shown in the pickers
 @property (nonatomic) SGShaderPortSpot spot;
-@property (nonatomic, copy) NSString *source;       // the MSL text, read whole
+@property (nonatomic, copy) NSString *source;       // the MSL text, loaded lazily for file-backed shaders
+@property (nonatomic, copy) NSURL *sourceURL;
 @property (nonatomic, copy) NSArray<SGPortShaderParam *> *params;
 @property (nonatomic, copy) NSDictionary *manifest;
 @property (nonatomic, copy) NSDictionary *lockStyle;

@@ -147,6 +147,7 @@ static BOOL repeatingTrack(id state) {
 }
 
 static BOOL eligibleState(id state) {
+    if (!SGPlayerPlaybackIsLocal()) return NO;
     if (repeatingTrack(state)) return NO;
     NSString *context = SGURIString(get(state, @"contextURI"));
     id track = get(state, @"track");
@@ -208,7 +209,7 @@ static NSString *trackUID(id track) {
 // when a freshly computed or pre-planned Apple plan is not yet in the active timeline.
 // Never nudges within 4 s of an already-injected outgoing transition window.
 static void maybeNudgeCorePipeline(NSString *nudgeKey, BOOL allowNearEnd) {
-    if (sg_coreNudging || !available(sg_preferences) || !nudgeKey.length) return;
+    if (!SGPlayerPlaybackIsLocal() || sg_coreNudging || !available(sg_preferences) || !nudgeKey.length) return;
     if (!readBool(sg_preferences, @"audioAutomix")) return;
     if (!allowNearEnd && sg_state) {
         id curTrack = get(sg_state, @"track");
@@ -231,7 +232,7 @@ static void maybeNudgeCorePipeline(NSString *nudgeKey, BOOL allowNearEnd) {
     if (now - sg_lastAutomixOnAt < 0.65) {
         NSString *keyCopy = [nudgeKey copy];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching()) return;
+            if (!SGPlayerPlaybackIsLocal() || !SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching()) return;
             NSArray<NSString *> *parts = [keyCopy componentsSeparatedByString:@"|"];
             if (parts.count == 2 && SGAppleAutoMixCoreHasInjectedPair(parts[0], parts[1])) return;
             id live = SGPlayerState() ?: sg_state;
@@ -472,6 +473,22 @@ static void applyBody(void) {
         return;
     }
     if (!sg_state) { SGAppleAutoMixCoreSetActive(NO); setStatus(@"Waiting for Spotify's player"); return; }
+    if (!SGPlayerPlaybackIsLocal()) {
+        SGAppleAutoMixCoreSetActive(NO);
+        SGAppleAutoMixCoreHoldSkip(NO);
+        [sg_coreNudgeAt removeAllObjects];
+        [sg_coreNudgeCount removeAllObjects];
+        SGAutoMixEchoOutDSPDisarm();
+        SGAutoMixDualDeckDisarm();
+        sg_armedPairKey = nil;
+        sg_dualDeckArmGeneration = 0;
+        [sg_dualDeckFailedPairs removeAllObjects];
+        sg_echoArmedAt = 0;
+        sg_applied = nil;
+        SGAutoMixUpdateTransitionFacts(nil, SGTransitionKindNone, NO, 0, 0, 0, 0);
+        setStatus(SGPlayerPlaybackIsRemote() ? @"Paused · playing on another device" : @"Waiting for local playback");
+        return;
+    }
     if (!eligibleState(sg_state)) {
         SGAppleAutoMixCoreSetActive(NO);
         SGAutoMixEchoOutDSPDisarm();
@@ -715,6 +732,23 @@ static void applyBody(void) {
             setStatus([NSString stringWithFormat:@"Crossfade · %lds", (long)blendSecs]);
         }
     }
+}
+
+void SGAutoMixPlaybackLocationChanged(void) {
+    dispatch_block_t update = ^{
+        sg_state = SGPlayerState() ?: sg_state;
+        if (!SGPlayerPlaybackIsLocal()) {
+            sg_lastTrackURI = nil;
+            sg_lastTrackUID = nil;
+            sg_lastPosition = 0;
+            sg_lastDuration = 0;
+            sg_lastEngine = nil;
+        }
+        sg_applied = nil;
+        apply();
+    };
+    if (NSThread.isMainThread) update();
+    else dispatch_async(dispatch_get_main_queue(), update);
 }
 
 void SGAutoMixPlayerAvailable(id player) {
@@ -1098,7 +1132,7 @@ static BOOL sg_scheduleSmartShuffleRetry(NSString *ctxURI) {
     NSUInteger retryGen = sg_shuffleGeneration;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (sg_shuffleGeneration != retryGen || sg_shuffling) return;
-        if (!SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixSmartShuffleEnabled()) return;
+        if (!SGPlayerPlaybackIsLocal() || !SGAutoMixEnabled() || !SGAutoMixUsesBeatMatching() || !SGAutoMixSmartShuffleEnabled()) return;
         SGAutoMixTriggerSmartShuffle(NO);
     });
     return YES;
@@ -1450,7 +1484,7 @@ static void askedOnce(NSString *uri, NSString *what) {
 }
 
 id SGAutoMixCopyContext(id context) {
-    if (!SGAutoMixEnabled()) return context;
+    if (!SGAutoMixEnabled() || SGPlayerPlaybackIsRemote()) return context;
     NSString *uri = contextURI(context);
     if (![context conformsToProtocol:@protocol(NSCopying)]
         || ![context respondsToSelector:NSSelectorFromString(@"metadata")]
@@ -1481,7 +1515,7 @@ id SGAutoMixCopyContext(id context) {
 }
 
 id SGAutoMixCopyRequest(id request, BOOL nested) {
-    if (!SGAutoMixEnabled() || ![request conformsToProtocol:@protocol(NSCopying)]) return request;
+    if (!SGAutoMixEnabled() || SGPlayerPlaybackIsRemote() || ![request conformsToProtocol:@protocol(NSCopying)]) return request;
     @try {
         id owner = nested ? get(request, @"preparePlayRequest") : request;
         id context = get(owner, @"context");

@@ -40,7 +40,8 @@ static BOOL writeMovie(NSURL *url, NSProgress *job, SGPortRenderer *renderer, SG
     for (int i = 0; i < kFPS * kSeconds && ok; i++) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting &&
                !job.cancelled && CACurrentMediaTime() < deadline) [NSThread sleepForTimeInterval:.002];
-        if (job.cancelled || CACurrentMediaTime() >= deadline || writer.status != AVAssetWriterStatusWriting) {
+        if (job.cancelled || CACurrentMediaTime() >= deadline || writer.status != AVAssetWriterStatusWriting ||
+            NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
             ok = NO;
             break;
         }
@@ -66,11 +67,15 @@ static BOOL writeMovie(NSURL *url, NSProgress *job, SGPortRenderer *renderer, SG
                 if (!ok) SGLog(@"shader port: movie GPU error: %@", command.error);
             }
             CFRelease(surface);
+            CVMetalTextureCacheFlush(cache, 0);
             if (ok && !job.cancelled) ok = [adaptor appendPixelBuffer:pixels withPresentationTime:CMTimeMake(i, kFPS)];
         }
         CVPixelBufferRelease(pixels);
     }
-    if (cache) CFRelease(cache);
+    if (cache) {
+        CVMetalTextureCacheFlush(cache, 0);
+        CFRelease(cache);
+    }
     if (!ok || job.cancelled) { [writer cancelWriting]; return NO; }
     [input markAsFinished];
     [writer endSessionAtSourceTime:CMTimeMake(kSeconds, 1)];
@@ -91,7 +96,8 @@ void SGShaderPortLockClip(SGPortShader *shader, SGShaderPortFeed *feed, void (^d
     frame.playing = YES;
     frame.rate = 1;
     BOOL active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
-                  !NSProcessInfo.processInfo.lowPowerModeEnabled;
+                  !NSProcessInfo.processInfo.lowPowerModeEnabled &&
+                  NSProcessInfo.processInfo.thermalState < NSProcessInfoThermalStateSerious;
     shader.clipStatus = active ? SGL(@"clover.lock.preparing_clip", @"Preparing clip…") : SGL(@"clover.lock.cache", @"Checking cache…");
     NSProgress *work = sg_current = [NSProgress discreteProgressWithTotalUnitCount:1];
     NSMutableString *key = [NSMutableString stringWithFormat:@"shader-v3:%dx%d:%d:%d\n%@\n%@\n%@\n%g:%d\n%@:%@:%@:%@:%d:%@\n",

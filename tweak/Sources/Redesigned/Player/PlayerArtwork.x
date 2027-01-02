@@ -34,8 +34,9 @@
 // The Music app's paused cover: 590 px wide on screen where its playing one is 809 px (and SpotiHoe's at 0.71 was 574 px),
 // so 590 / 809.
 static const CGFloat kPausedScale = 0.73;
-// The bar's 40pt cover lives in a tilt view of its own; the player's is 354.
-static const CGFloat kCoverMinWidth = 200;
+// The bar's 40pt cover lives in a tilt view of its own; the player's is 354, but can shrink below 200
+// on smaller screens or with the volume bar and lyric preview active. Every caller also checks CoverArtCellImpl.
+static const CGFloat kCoverMinWidth = 80;
 // The Music app's cover top under the window's safe area (its player, iOS 26 at 3x: 95 pt under a 62 pt inset, 22 pt
 // under the grabber). Its cover is as wide as Spotify's tilt view, 24 pt in from the sides.
 static const CGFloat kCoverTopUnderSafeArea = 33;
@@ -175,6 +176,7 @@ static char kFollowerKey;
 // The players whose bottom stack the footer's rhythm holds without the volume row's room (SGRPlayerStackWithoutVolume).
 static NSHashTable<UIView *> *sg_stacksWithoutVolume;
 static NSHashTable<UIView *> *sg_placeholderTilts;
+static __weak UICollectionView *sg_coverPager;
 
 CGFloat SGRPlayerLiveRowBottomIn(UIView *view) {
     CGFloat bottom = -CGFLOAT_MAX;
@@ -544,7 +546,17 @@ static UIScrollView *coverPagerOf(UIView *view) {
     return nil;
 }
 
-UIView *SGRPlayerCoverList(void) { return coverPagerOf(showingTilt()); }
+UIView *SGRPlayerCoverList(void) {
+    UIView *pager = coverPagerOf(showingTilt());
+    if (pager) return pager;
+    for (UIView *tilt in sg_placeholderTilts) {
+        if (tilt.window && SGShownUnder(tilt, nil)) {
+            pager = coverPagerOf(tilt);
+            if (pager) return pager;
+        }
+    }
+    return sg_coverPager.window ? sg_coverPager : nil;
+}
 
 UIView *SGRPlayerShowingCover(void) {
     return coverIn(showingTilt());
@@ -928,8 +940,11 @@ static void duringEdit(id pager, dispatch_block_t update) {
 %hook _TtC35NowPlaying_ContentLayerPlatformImpl24AccessibleCollectionView
 - (void)layoutSubviews {
     %orig;
+    UICollectionView *pager = (id)self;
+    if (pager.window && pager.bounds.size.width >= kCoverMinWidth) sg_coverPager = pager;
     bindPlayerHost();
     SGRPlayerRefreshCoverSpin();
+    SGRPlayerMotionCoverLaidOut();
     SGRPlayerMixCoverLaidOut();
 }
 - (void)reloadData {
@@ -1451,6 +1466,7 @@ static void retirePlaceholderTilt(UIView *tilt) {
         SGRShadowPlate *plate = SGRShadowPlateIn(tilt, &kPlateKey);
         plate.bounds = cover.bounds;
         plate.center = cover.center;
+        SGRPlayerMotionCoverLaidOut();
         return;
     }
     if (excluded) {

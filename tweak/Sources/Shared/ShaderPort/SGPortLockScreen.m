@@ -217,7 +217,9 @@ static void update(void) {
     SGPortShader *pick = SGShaderPortLockPick();
     SPTPlayerState *state = SGPlayerState();
     NSString *uri = SGURIString(state.track.URI);
-    if (!pick || NSProcessInfo.processInfo.lowPowerModeEnabled || !uri.length || !state.track.trackTitle.length) {
+    if (!pick || NSProcessInfo.processInfo.lowPowerModeEnabled ||
+        NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious ||
+        !uri.length || !state.track.trackTitle.length) {
         if (selected) resetTrack(nil, nil);
         return;
     }
@@ -289,7 +291,7 @@ __attribute__((constructor)) static void installLockScreen(void) {
         }
         for (NSString *name in @[SGShaderPortDidChangeNotification, SGShaderPortPaletteReadyNotification,
                                  SGKaraokeLinesKeptNotification, SGPlayerSpeedDidChangeNotification, UIApplicationDidBecomeActiveNotification,
-                                 NSProcessInfoPowerStateDidChangeNotification]) {
+                                 NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification]) {
             [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
                 if ([name isEqual:UIApplicationDidBecomeActiveNotification]) resigned = NO;
                 if (NSThread.isMainThread && !SGShaderPortOn()) {

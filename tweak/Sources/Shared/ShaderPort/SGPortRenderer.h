@@ -46,4 +46,6 @@ SGPortFrame SGPortSnapshot(CGSize size, CGFloat scale);
 - (void)takeLyricRows:(NSArray<NSArray<SGPortWord *> *> *)rows timing:(float)timing;
 // Consumes a reservation, or takes one for offscreen use. Commit every non-nil result.
 - (id<MTLCommandBuffer>)draw:(SGPortFrame)frame into:(id<MTLTexture>)target opaque:(BOOL)opaque;
+// Drops transient offscreen render targets when hidden, backgrounded, or under memory pressure.
+- (void)purgeTransientTextures;
 @end

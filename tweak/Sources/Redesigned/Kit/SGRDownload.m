@@ -252,23 +252,13 @@ static void ensureDownloadActivityObserver(void) {
     }
     _stop = [CAShapeLayer layer];
     [_ring.layer addSublayer:_stop];
+    [self sgr_configureRingGeometry];
     [self sgr_paint];
     return self;
 }
 
-- (void)sgr_paint {
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _track.strokeColor = [SGRPrimary() colorWithAlphaComponent:0.25].CGColor;
-    _arc.strokeColor = SGRAccent().CGColor;
-    _stop.fillColor = SGRAccent().CGColor;
-    [CATransaction commit];
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
+- (void)sgr_configureRingGeometry {
     CGRect bounds = self.bounds;
-    _symbol.frame = bounds;
     _ring.bounds = CGRectMake(0, 0, kCanvas, kCanvas);
     _ring.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
     CGRect canvas = CGRectMake(0, 0, kCanvas, kCanvas);
@@ -284,6 +274,21 @@ static void ensureDownloadActivityObserver(void) {
     CGRect stop = CGRectMake(middle.x - kStopSide / 2, middle.y - kStopSide / 2, kStopSide, kStopSide);
     _stop.path = [UIBezierPath bezierPathWithRoundedRect:stop cornerRadius:1.5].CGPath;
     [CATransaction commit];
+}
+
+- (void)sgr_paint {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _track.strokeColor = [SGRPrimary() colorWithAlphaComponent:0.25].CGColor;
+    _arc.strokeColor = SGRAccent().CGColor;
+    _stop.fillColor = SGRAccent().CGColor;
+    [CATransaction commit];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _symbol.frame = self.bounds;
+    [self sgr_configureRingGeometry];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {

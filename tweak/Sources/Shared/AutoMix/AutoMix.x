@@ -646,6 +646,12 @@ NSDictionary *SGAutoMixProbeCommand(NSDictionary *p, NSString **error) {
         static SGAutoMixWatch *watch;
         watch = [SGAutoMixWatch new];
         SGAddPlayerStateObserver(watch);
+        [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerPlaybackLocationDidChangeNotification
+                                                        object:nil
+                                                         queue:nil
+                                                    usingBlock:^(NSNotification *note) {
+            SGAutoMixPlaybackLocationChanged();
+        }];
     } else {
         SGLog(@"automix: core player/prefs ABI check failed, engine disabled");
     }

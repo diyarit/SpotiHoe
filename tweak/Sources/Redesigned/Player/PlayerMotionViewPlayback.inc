@@ -83,6 +83,22 @@
     [self measure:file poster:poster];
 }
 
+static AVPlayerItem *silentVideoTemplateItem(NSURL *file) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
+    if ([asset tracksWithMediaType:AVMediaTypeAudio].count > 0) {
+        AVAssetTrack *video = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (video) {
+            AVMutableComposition *composition = [AVMutableComposition composition];
+            AVMutableCompositionTrack *track = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+            if ([track insertTimeRange:video.timeRange ofTrack:video atTime:kCMTimeZero error:nil]) {
+                track.preferredTransform = video.preferredTransform;
+                return [AVPlayerItem playerItemWithAsset:composition];
+            }
+        }
+    }
+    return [AVPlayerItem playerItemWithAsset:asset];
+}
+
 // A player and a looper over the clip's own file. The looper hands the player its own copies of the item, so
 // the item is watched where the player takes it: an item that fails says so, and so does a looper that cannot
 // go on. What they watch goes before another is made, so an observer never outlives the object it was put on.
@@ -95,12 +111,18 @@
     _softClip.player = nil;
     _player = [AVQueuePlayer new];
     _player.muted = YES;
+    _player.volume = 0;
+    _player.allowsExternalPlayback = NO;
+    _player.usesExternalPlaybackWhileExternalScreenIsActive = NO;
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
+    if (@available(iOS 15.0, *)) {
+        _player.audiovisualBackgroundPlaybackPolicy = AVPlayerAudiovisualBackgroundPlaybackPolicyPauses;
+    }
     [_player addObserver:self forKeyPath:@"currentItem" options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew
                  context:&SGRPlayerMotionPlayerContext];
     [_player addObserver:self forKeyPath:@"timeControlStatus" options:0 context:&SGRPlayerMotionPlayerContext];
     _playerWatched = YES;
-    _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:[AVPlayerItem playerItemWithURL:_file]];
+    _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:silentVideoTemplateItem(_file)];
     [_looper addObserver:self forKeyPath:@"status" options:0 context:&SGRPlayerMotionLooperContext];
     _looperWatched = YES;
     _clip.player = _player;

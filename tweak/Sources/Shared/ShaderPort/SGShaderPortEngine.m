@@ -47,6 +47,7 @@ static SGPortPreparation *prepared[SGShaderPortSpotLockScreen + 1];
 - (void)stop;
 - (void)updateMotion;
 - (void)requestFrame;
+- (void)step:(CADisplayLink *)link;
 @end
 
 static char kViewKey, kSpotKey, kTopKey;
@@ -116,6 +117,37 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     return NO;
 }
 
+@interface SGPortDisplayLinkProxy : NSObject
+@property (nonatomic, weak) SGShaderPortView *target;
+@end
+@implementation SGPortDisplayLinkProxy
+- (void)step:(CADisplayLink *)link {
+    SGShaderPortView *target = self.target;
+    if (!target) {
+        [link invalidate];
+        return;
+    }
+    [target step:link];
+}
+@end
+
+static BOOL cloverThermalStop(void) {
+    return NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious;
+}
+
+static float cloverTargetFPS(SGPortShader *shader, float maxScreenFPS) {
+    float cap = fminf(fminf(maxScreenFPS > 0 ? maxScreenFPS : 60.f, 60.f), shader.fps ?: 60.f);
+    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) cap = fminf(cap, 30.f);
+    return fmaxf(1.f, cap);
+}
+
+static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
+    CGFloat shaderScale = shader.scale ?: 1;
+    if (shader.linePass) return screenScale * shaderScale;
+    CGFloat maxScale = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair ? 1.5 : 2.0;
+    return fminf((float)(screenScale * shaderScale), (float)maxScale);
+}
+
 @implementation SGShaderPortView {
     SGPortPreparation *_preparation;
     SGPortRenderer *_renderer;
@@ -160,7 +192,8 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     SGAddPlayerStateObserver(self);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSString *name in @[UIApplicationDidBecomeActiveNotification, UIApplicationWillResignActiveNotification,
-                             UIApplicationDidEnterBackgroundNotification, NSProcessInfoPowerStateDidChangeNotification,
+                             UIApplicationDidEnterBackgroundNotification, UIApplicationDidReceiveMemoryWarningNotification,
+                             NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification,
                              UISceneDidActivateNotification, UISceneWillDeactivateNotification, UISceneDidEnterBackgroundNotification,
                              UIWindowDidBecomeVisibleNotification, UIWindowDidBecomeHiddenNotification,
                              SGRPlayerVisibilityDidChangeNotification, SGShaderPortPaletteReadyNotification,
@@ -247,6 +280,18 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
         if (note.object != self.window.windowScene) return;
         _sceneInactive = ![name isEqual:UISceneDidActivateNotification];
     }
+    if ([name isEqual:UIApplicationDidReceiveMemoryWarningNotification]) {
+        [_renderer purgeTransientTextures];
+        if (_cache) CVMetalTextureCacheFlush(_cache, 0);
+        return;
+    }
+    if ([name isEqual:NSProcessInfoThermalStateDidChangeNotification]) {
+        [self setNeedsLayout];
+        if (_link) {
+            float rate = cloverTargetFPS(_shader, self.window.screen.maximumFramesPerSecond);
+            _link.preferredFrameRateRange = CAFrameRateRangeMake(fminf(rate, 30.f), rate, rate);
+        }
+    }
     if ([name isEqual:SGShaderPortDidChangeNotification] && note.object && ![note.object isEqual:@(_shader.spot)]) return;
     if ([name isEqual:SGShaderPortDidChangeNotification] || [name isEqual:SGShaderPortPaletteReadyNotification] ||
         [name isEqual:SGKaraokeLinesKeptNotification]) _needsStill = YES;
@@ -317,6 +362,7 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     [_page sg_restoreWords];
     _page = nil;
     _renderer.lines = nil;
+    [_renderer purgeTransientTextures];
 }
 
 - (void)setReplacesCover:(BOOL)active {
@@ -332,7 +378,7 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     return _renderer && !_shader.problem && window && !CGRectIsEmpty(self.bounds) &&
         !_inactive && !_sceneInactive && UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
         (!window.windowScene || window.windowScene.activationState == UISceneActivationStateForegroundActive) &&
-        !NSProcessInfo.processInfo.lowPowerModeEnabled && shaderVisible(self.superview) &&
+        !NSProcessInfo.processInfo.lowPowerModeEnabled && !cloverThermalStop() && shaderVisible(self.superview) &&
         SGRShaderHostVisible(self.superview) && (_shader.spot != SGShaderPortSpotPlayer || !lyricsCoverPlayer(window));
 }
 
@@ -345,11 +391,14 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
         [self freeze];
         if (_needsStill && !_stillQueued) {
             _stillQueued = YES;
+            __weak SGShaderPortView *weakSelf = self;
             dispatch_async(dispatch_get_main_queue(), ^{
-                self->_stillQueued = NO;
-                if (!self->_link && !self.hidden) {
-                    self->_needsStill = NO;
-                    [self step:nil];
+                SGShaderPortView *strongSelf = weakSelf;
+                if (!strongSelf) return;
+                strongSelf->_stillQueued = NO;
+                if (!strongSelf->_link && !strongSelf.hidden) {
+                    strongSelf->_needsStill = NO;
+                    [strongSelf step:nil];
                 }
             });
         }
@@ -360,10 +409,11 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
         if (_frozenAt) _started += _lastFrame - _frozenAt;
         _frozenAt = 0;
         _waitingForPermit = NO;
-        _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
-        float maximum = self.window.screen.maximumFramesPerSecond;
-        float rate = fminf(maximum, _shader.fps ?: 60);
-        _link.preferredFrameRateRange = CAFrameRateRangeMake(rate, maximum, rate);
+        SGPortDisplayLinkProxy *proxy = [SGPortDisplayLinkProxy new];
+        proxy.target = self;
+        _link = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(step:)];
+        float rate = cloverTargetFPS(_shader, self.window.screen.maximumFramesPerSecond);
+        _link.preferredFrameRateRange = CAFrameRateRangeMake(fminf(rate, 30.f), rate, rate);
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         [self readInputs:YES];
     }
@@ -380,7 +430,8 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CAMetalLayer *metal = (CAMetalLayer *)self.layer;
-    CGFloat scale = (self.window.screen.scale ?: self.contentScaleFactor) * (_shader.scale ?: 1);
+    CGFloat screenScale = self.window.screen.scale ?: self.contentScaleFactor;
+    CGFloat scale = cloverEffectiveScale(_shader, screenScale);
     if (metal.contentsScale != scale) {
         metal.contentsScale = scale;
         _needsStill = YES;
@@ -400,7 +451,11 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     _item = nil;
     _renderer.clip = nil;
     if (_video) { CFRelease(_video); _video = NULL; }
-    if (_cache) { CFRelease(_cache); _cache = NULL; }
+    if (_cache) {
+        CVMetalTextureCacheFlush(_cache, 0);
+        CFRelease(_cache);
+        _cache = NULL;
+    }
 }
 
 // The stage is between the title and scrubber. Its background belongs behind
@@ -482,6 +537,7 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
         if (_video) CFRelease(_video);
         _video = next;
         _renderer.clip = CVMetalTextureGetTexture(next);
+        CVMetalTextureCacheFlush(_cache, 0);
     }
     CVPixelBufferRelease(pixels);
 }
@@ -583,7 +639,8 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     if ((link != nil) != (state.isPlaying && !state.isPaused)) { [self updateMotion]; return; }
     CFTimeInterval now = CACurrentMediaTime();
     // Skip work rather than limiting the rate of the player's ProMotion transitions.
-    if (link && now - _lastFrame < .92 / (_shader.fps ?: 60)) return;
+    float targetFPS = cloverTargetFPS(_shader, self.window.screen.maximumFramesPerSecond);
+    if (link && now - _lastFrame < .92 / targetFPS) return;
     if (![_renderer beginFrame]) { _waitingForPermit = !link; return; }
     _waitingForPermit = NO;
     CAMetalLayer *metal = (CAMetalLayer *)self.layer;
@@ -681,14 +738,15 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
     BOOL coverPlayer = _shader.spot == SGShaderPortSpotLyrics && _shader.drawsBackground && ![activeLyrics containsObject:self];
     BOOL reveal = player && !_replacesCover;
     CVMetalTextureRef held = _video ? (CVMetalTextureRef)CFRetain(_video) : NULL;
+    __weak SGShaderPortView *weakView = self;
     [command addCompletedHandler:^(id<MTLCommandBuffer> result) {
         if (held) CFRelease(held);
         BOOL completed = result.status == MTLCommandBufferStatusCompleted;
         NSError *error = result.error;
         if (!completed) SGLog(@"shader port: GPU error: %@", error);
         dispatch_async(dispatch_get_main_queue(), ^{
-            SGShaderPortView *view = self;
-            if (view.shader.problem) return;
+            SGShaderPortView *view = weakView;
+            if (!view || view.shader.problem) return;
             // A buffer submitted just before suspension can be refused even after we resume.
             if (!completed && !([error.domain isEqual:MTLCommandBufferErrorDomain] && error.code == MTLCommandBufferErrorNotPermitted)) {
                 [view fail:error.localizedDescription];
@@ -718,6 +776,8 @@ static BOOL lyricsCoverPlayer(UIWindow *window) {
 }
 
 - (void)dealloc {
+    [self detachVideo];
+    [_tilt stopDeviceMotionUpdates];
     [_tap.view removeGestureRecognizer:_tap];
     [_backdrop removeFromSuperlayer];
     [NSNotificationCenter.defaultCenter removeObserver:self];

@@ -300,6 +300,13 @@ elif compgen -G "$ROOT/icons/*.png" >/dev/null; then
   "$ROOT/scripts/add-icons.sh" "$APP"
 fi
 
+if [ "${CLOVER:-1}" = 1 ] && [ -d "$ROOT/CloverShaders" ]; then
+  echo "==> bundling Clover shaders"
+  rm -rf "$APP/CloverShaders"
+  cp -R "$ROOT/CloverShaders" "$APP/CloverShaders"
+  find "$APP/CloverShaders" -name '.DS_Store' -delete
+fi
+
 if [ -n "${EXT_DIR:-}" ]; then
   echo "==> adding the Live Activity intents to Spotify's App Intents metadata"
   "$ROOT/scripts/merge-appintents.py" "$APP" "$APP_DIR" "$EXT_DIR/app/Metadata.appintents"

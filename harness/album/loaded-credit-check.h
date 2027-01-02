@@ -122,45 +122,66 @@ static void verifyLoadedCredit(UICollectionViewCell *cell) {
     UIImageView *download = (id)box(badges, UIImageView.class, slot, @"Components.UI.DownloadIcon");
     download.image = [UIImage systemImageNamed:@"arrow.down.circle"];
     [badges addArrangedSubview:download];
-    // Repeated artist + downloaded + explicit: download moves in front of title, explicit moves after title, row centers.
+    // Repeated artist + downloaded + explicit: live download view shifts in front of title (preserving animations), explicit moves after title, row centers.
     NSArray<UIImageView *> *both = drawnViews();
-    HARNESS_CHECK(both.count == 2 && both[0].image && both[1].image && wrapper.alpha == 0 && sub.alpha == 1 && download.alpha == 0 && e.alpha == 0 && centered());
+    HARNESS_CHECK(both.count == 1 && both[0].image && wrapper.alpha == 0 && sub.alpha == 1 && download.alpha == 1 && e.alpha == 0 && centered());
     HARNESS_CHECK(fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4) - (e.bounds.size.width + 4))) < .5);
     CGRect titleInRow = [title convertRect:title.bounds toView:row];
-    UIImageView *leadingIcon = CGRectGetMinX(both[0].frame) < CGRectGetMinX(both[1].frame) ? both[0] : both[1];
-    UIImageView *trailingIcon = leadingIcon == both[0] ? both[1] : both[0];
-    HARNESS_CHECK(fabs(CGRectGetMaxX(leadingIcon.frame) + 4 - CGRectGetMinX(titleInRow)) < 1);
-    HARNESS_CHECK(fabs(CGRectGetMidY(leadingIcon.frame) - CGRectGetMidY(titleInRow)) < 1);
-    HARNESS_CHECK(CGRectGetMinX(trailingIcon.frame) > CGRectGetMinX(titleInRow));
-    // Re-silenced if Spotify restores alpha while active, and restored cleanly on reuse.
-    download.alpha = .6;
-    HARNESS_CHECK(download.alpha == 0);
+    CGRect downloadInRow = [download convertRect:download.bounds toView:row];
+    HARNESS_CHECK(fabs(CGRectGetMaxX(downloadInRow) + 4 - CGRectGetMinX(titleInRow)) < 1);
+    HARNESS_CHECK(fabs(CGRectGetMidY(downloadInRow) - CGRectGetMidY(titleInRow)) < 1);
+    HARNESS_CHECK(CGRectGetMinX(both[0].frame) > CGRectGetMinX(titleInRow));
+    // Transform and state restore cleanly on reuse.
     [cell prepareForReuse];
-    HARNESS_CHECK(fabs(download.alpha - .6) < .001 && currentDrawnViews().count == 0);
-    download.alpha = 1;
-    // Repeated artist + downloaded + non-explicit: download alone moves in front of title and centers.
+    HARNESS_CHECK(CGAffineTransformIsIdentity(download.transform) && currentDrawnViews().count == 0);
+    // Repeated artist + downloaded + non-explicit: live download alone moves in front of title and centers.
     e.hidden = YES;
     both = drawnViews();
-    HARNESS_CHECK(both.count == 1 && both[0].image && wrapper.alpha == 0 && download.alpha == 0 && centered());
+    HARNESS_CHECK(both.count == 0 && wrapper.alpha == 0 && download.alpha == 1 && centered());
     HARNESS_CHECK(fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4))) < .5);
     titleInRow = [title convertRect:title.bounds toView:row];
-    HARNESS_CHECK(fabs(CGRectGetMaxX(both[0].frame) + 4 - CGRectGetMinX(titleInRow)) < 1);
-    HARNESS_CHECK(fabs(CGRectGetMidY(both[0].frame) - CGRectGetMidY(titleInRow)) < 1);
-    // RTL: download icon moves to the right (leading) side of the title.
+    downloadInRow = [download convertRect:download.bounds toView:row];
+    HARNESS_CHECK(fabs(CGRectGetMaxX(downloadInRow) + 4 - CGRectGetMinX(titleInRow)) < 1);
+    HARNESS_CHECK(fabs(CGRectGetMidY(downloadInRow) - CGRectGetMidY(titleInRow)) < 1);
+    // Unclipped live download icon keeps its native uncropped bounds and centers vertically on the title.
+    CGRect savedBadgesFrame = badges.frame;
+    UIImage *savedDownloadImage = download.image;
+    UIViewContentMode savedDownloadMode = download.contentMode;
+    UIGraphicsImageRenderer *circleRenderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16)];
+    UIImage *circleImg = [circleRenderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.systemGreenColor setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 16, 16)] fill];
+    }];
+    badges.frame = CGRectMake(0, 0, 16, 12);
+    download.clipsToBounds = NO;
+    download.contentMode = UIViewContentModeCenter;
+    download.image = circleImg;
+    [cell setNeedsLayout];
+    both = drawnViews();
+    HARNESS_CHECK(both.count == 0 && download.alpha == 1);
+    titleInRow = [title convertRect:title.bounds toView:row];
+    downloadInRow = [download convertRect:download.bounds toView:row];
+    HARNESS_CHECK(fabs(downloadInRow.size.width - 16) < 0.5 && fabs(CGRectGetMidY(downloadInRow) - CGRectGetMidY(titleInRow)) < 1);
+    badges.frame = savedBadgesFrame;
+    download.contentMode = savedDownloadMode;
+    download.image = savedDownloadImage;
+    [cell setNeedsLayout];
+    // RTL: live download icon moves to the right (leading) side of the title.
     for (UIView *view in @[row, sub, badges, artist, title]) view.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
     [cell setNeedsLayout];
     both = drawnViews();
-    HARNESS_CHECK(both.count == 1 && both[0].image && download.alpha == 0 && centered());
+    HARNESS_CHECK(both.count == 0 && download.alpha == 1 && centered());
     titleInRow = [title convertRect:title.bounds toView:row];
-    HARNESS_CHECK(fabs(CGRectGetMinX(both[0].frame) - (CGRectGetMaxX(titleInRow) + 4)) < 1);
+    downloadInRow = [download convertRect:download.bounds toView:row];
+    HARNESS_CHECK(fabs(CGRectGetMinX(downloadInRow) - (CGRectGetMaxX(titleInRow) + 4)) < 1);
     for (UIView *view in @[row, sub, badges, artist, title]) view.semanticContentAttribute = UISemanticContentAttributeUnspecified;
     e.hidden = NO;
     [cell setNeedsLayout];
-    HARNESS_CHECK(drawnViews().count == 2 && download.alpha == 0 && e.alpha == 0 && centered());
+    HARNESS_CHECK(drawnViews().count == 1 && download.alpha == 1 && !CGAffineTransformIsIdentity(download.transform) && e.alpha == 0 && centered());
     download.hidden = YES;
     HARNESS_CHECK(drawnViews().count == 1 && settle().image && centered() && fabs(title.frame.size.width - (original.size.width - (e.bounds.size.width + 4))) < .5);
     download.hidden = NO;
-    HARNESS_CHECK(drawnViews().count == 2 && download.alpha == 0 && e.alpha == 0 && centered() && fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4) - (e.bounds.size.width + 4))) < .5);
+    HARNESS_CHECK(drawnViews().count == 1 && download.alpha == 1 && !CGAffineTransformIsIdentity(download.transform) && e.alpha == 0 && centered() && fabs(title.frame.size.width - (original.size.width - (download.bounds.size.width + 4) - (e.bounds.size.width + 4))) < .5);
     download.hidden = YES;
     HARNESS_CHECK(drawnViews().count == 1 && settle().image && centered());
     e.hidden = YES;
@@ -172,7 +193,7 @@ static void verifyLoadedCredit(UICollectionViewCell *cell) {
     UILabel *metadata = label(strip, strip.bounds, @"Lossless", 10, UIColor.whiteColor, nil);
     HARNESS_CHECK(settle().image && wrapper.alpha == 0 && e.alpha == 0 && !centered() && title.frame.size.width < original.size.width);
     download.hidden = NO;
-    HARNESS_CHECK(drawnViews().count == 2 && wrapper.alpha == 0 && download.alpha == 0 && e.alpha == 0 && !centered());
+    HARNESS_CHECK(drawnViews().count == 1 && wrapper.alpha == 0 && download.alpha == 1 && !CGAffineTransformIsIdentity(download.transform) && e.alpha == 0 && !centered());
     download.hidden = YES;
     HARNESS_CHECK(drawnViews().count == 1 && !centered());
     strip.hidden = YES;

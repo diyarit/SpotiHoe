@@ -9,8 +9,25 @@
 @implementation SGPortShaderParam
 @end
 @implementation SGPortShader
+@synthesize source = _source;
 - (BOOL)drawsBackground {
     return !self.linePass || self.backgroundPass;
+}
+- (NSString *)source {
+    if (_source) return _source;
+    NSURL *url = self.sourceURL;
+    if (!url) return nil;
+    if ([url.pathExtension.lowercaseString isEqual:@"json"]) {
+        NSData *data = [NSData dataWithContentsOfURL:url];
+        if (!data) return nil;
+        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+        if (![parsed isKindOfClass:NSDictionary.class]) return nil;
+        NSDictionary *meta = parsed;
+        NSDictionary *body = [meta[@"shader"] isKindOfClass:NSDictionary.class] ? meta[@"shader"] : meta;
+        if (![body[@"msl"] isKindOfClass:NSString.class]) return nil;
+        return SGPortContractSource(body[@"msl"], NO);
+    }
+    return [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
 }
 @end
 @implementation SGShaderPortFeed
@@ -146,6 +163,7 @@ SGPortShader *SGShaderPortRead(NSURL *url, SGShaderPortSpot folderSpot) {
     shader.name = stem;
     shader.spot = folderSpot;
     shader.source = source;
+    shader.sourceURL = url;
 
     // The sidecar, next to the file: <stem>.json. It is JSON, so it has to go through
     // NSJSONSerialization — dictionaryWithContentsOfURL: is a property-list reader and returns nil.
@@ -188,6 +206,11 @@ SGPortShader *SGShaderPortRead(NSURL *url, SGShaderPortSpot folderSpot) {
             shader.identifier = [@"workshop:" stringByAppendingString:body[@"id"]];
         meta = [body[@"manifest"] isKindOfClass:NSDictionary.class] ? body[@"manifest"] : body;
         if ([body[@"name"] isKindOfClass:NSString.class]) shader.name = body[@"name"];
+    }
+    if (meta[@"msl"]) {
+        NSMutableDictionary *trimmed = [meta mutableCopy];
+        [trimmed removeObjectForKey:@"msl"];
+        meta = trimmed;
     }
     shader.manifest = meta;
     shader.scale = fminf(1, fmaxf(.2, sidecarFloat(meta, @"scale", 1)));
@@ -252,6 +275,8 @@ SGPortShader *SGShaderPortRead(NSURL *url, SGShaderPortSpot folderSpot) {
     // A shader with no entry point is kept but marked, so the picker can say why it will not run.
     if (![source containsString:@"fragment"]) shader.problem = SGL(@"clover.library.fragment", @"No fragment function in the file.");
     else if (![source containsString:@"vertex"]) shader.problem = SGL(@"clover.library.vertex", @"No vertex function in the file (the shader must bring its own).");
+    // Drop the full MSL string from RAM after validation; -source reloads it lazily from sourceURL when active.
+    if (!shader.problem && shader.sourceURL) shader.source = nil;
     return shader;
 }
 
@@ -294,7 +319,7 @@ static void collect(NSURL *folder, BOOL root, NSMutableDictionary *byID) {
     if (!folder || ![NSFileManager.defaultManager fileExistsAtPath:folder.path]) return;
     for (NSURL *item in [contents(folder) sortedArrayUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) {
         return [a.lastPathComponent compare:b.lastPathComponent];
-    }]) {
+    }]) @autoreleasepool {
         if (item.hasDirectoryPath) {
             if (root && ![item.lastPathComponent isEqual:@"Fonts"]) collect(item, NO, byID);
             continue;

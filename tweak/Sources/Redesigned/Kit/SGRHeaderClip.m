@@ -275,14 +275,36 @@ static CGImageRef displayImage(CGImageRef raw, AVPlayerItem *item) CF_RETURNS_RE
     [self syncPlayback];
 }
 
+static AVPlayerItem *headerClipTemplateItem(NSURL *file) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
+    if ([asset tracksWithMediaType:AVMediaTypeAudio].count > 0) {
+        AVAssetTrack *video = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (video) {
+            AVMutableComposition *composition = [AVMutableComposition composition];
+            AVMutableCompositionTrack *track = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+            if ([track insertTimeRange:video.timeRange ofTrack:video atTime:kCMTimeZero error:nil]) {
+                track.preferredTransform = video.preferredTransform;
+                return [AVPlayerItem playerItemWithAsset:composition];
+            }
+        }
+    }
+    return [AVPlayerItem playerItemWithAsset:asset];
+}
+
 - (void)startGraph {
     _claim = [NSObject new];
     [SGRExtraCovers() claim:_claim active:YES];
     _player = [AVQueuePlayer new];
     _player.muted = YES;
+    _player.volume = 0;
+    _player.allowsExternalPlayback = NO;
+    _player.usesExternalPlaybackWhileExternalScreenIsActive = NO;
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
     _player.automaticallyWaitsToMinimizeStalling = NO;
-    _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:[AVPlayerItem playerItemWithURL:_file]];
+    if (@available(iOS 15.0, *)) {
+        _player.audiovisualBackgroundPlaybackPolicy = AVPlayerAudiovisualBackgroundPlaybackPolicyPauses;
+    }
+    _looper = [AVPlayerLooper playerLooperWithPlayer:_player templateItem:headerClipTemplateItem(_file)];
     [_player addObserver:self forKeyPath:@"currentItem" options:NSKeyValueObservingOptionInitial context:&kReplica];
 }
 

@@ -117,9 +117,9 @@ static void applyHairline(UIView *row, CGFloat leading, BOOL rtl) {
 @property (nonatomic, weak) UIImageView *downloadImageView;
 @property (nonatomic, weak) UILabel *title;
 @property (nonatomic) CGFloat subtitleAlpha, badgeAlpha, otherBadgeAlpha, downloadBadgeAlpha;
-@property (nonatomic) BOOL artistHidden, titleCentered, badgeSkipped, downloadSkipped, subtitleOccupied;
+@property (nonatomic) BOOL artistHidden, titleCentered, badgeSkipped, downloadSkipped, subtitleOccupied, movedDownload;
 @property (nonatomic) CGRect titleFrame, narrowFrame;
-@property (nonatomic) CGAffineTransform shift, indicatorShift, subtitleShiftBefore, subtitleShiftAfter;
+@property (nonatomic) CGAffineTransform shift, indicatorShift, subtitleShiftBefore, subtitleShiftAfter, downloadShiftBefore, downloadShiftAfter;
 @property (nonatomic, strong) UIImageView *drawnBadge, *drawnDownload;
 @end
 
@@ -132,6 +132,7 @@ static void applyHairline(UIView *row, CGFloat leading, BOOL rtl) {
 @property (nonatomic, weak) UIView *source;
 @property (nonatomic) SGRExplicitBadgeStyle style;
 @property (nonatomic) CGSize size;
+@property (nonatomic) CGRect visualBounds;
 @property (nonatomic) CGFloat alpha;
 @property (nonatomic, strong) UITraitCollection *traits;
 @property (nonatomic, strong) UIColor *tint, *fill;
@@ -188,11 +189,119 @@ static UIView *subtitleOf(UIView *row) {
     });
 }
 
+static CGRect contentRectInBounds(CGRect bounds, CGSize content, UIViewContentMode mode) {
+    if (content.width <= 0 || content.height <= 0 || CGRectIsEmpty(bounds)) return bounds;
+    CGFloat w = content.width, h = content.height;
+    CGFloat bw = bounds.size.width, bh = bounds.size.height;
+    CGFloat bx = bounds.origin.x, by = bounds.origin.y;
+    switch (mode) {
+        case UIViewContentModeScaleToFill:
+        case UIViewContentModeScaleAspectFit:
+        case UIViewContentModeRedraw:
+            return bounds;
+        case UIViewContentModeScaleAspectFill: {
+            CGFloat s = MAX(bw / w, bh / h);
+            CGFloat dw = w * s, dh = h * s;
+            return CGRectMake(bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+        }
+        case UIViewContentModeCenter:
+            return CGRectMake(bx + (bw - w) / 2, by + (bh - h) / 2, w, h);
+        case UIViewContentModeTop:
+            return CGRectMake(bx + (bw - w) / 2, by, w, h);
+        case UIViewContentModeBottom:
+            return CGRectMake(bx + (bw - w) / 2, by + bh - h, w, h);
+        case UIViewContentModeLeft:
+            return CGRectMake(bx, by + (bh - h) / 2, w, h);
+        case UIViewContentModeRight:
+            return CGRectMake(bx + bw - w, by + (bh - h) / 2, w, h);
+        case UIViewContentModeTopLeft:
+            return CGRectMake(bx, by, w, h);
+        case UIViewContentModeTopRight:
+            return CGRectMake(bx + bw - w, by, w, h);
+        case UIViewContentModeBottomLeft:
+            return CGRectMake(bx, by + bh - h, w, h);
+        case UIViewContentModeBottomRight:
+            return CGRectMake(bx + bw - w, by + bh - h, w, h);
+    }
+    return bounds;
+}
+
+static UIViewContentMode contentModeForGravity(CALayerContentsGravity gravity) {
+    if ([gravity isEqualToString:kCAGravityResize]) return UIViewContentModeScaleToFill;
+    if ([gravity isEqualToString:kCAGravityResizeAspect]) return UIViewContentModeScaleAspectFit;
+    if ([gravity isEqualToString:kCAGravityResizeAspectFill]) return UIViewContentModeScaleAspectFill;
+    if ([gravity isEqualToString:kCAGravityCenter]) return UIViewContentModeCenter;
+    if ([gravity isEqualToString:kCAGravityTop]) return UIViewContentModeTop;
+    if ([gravity isEqualToString:kCAGravityBottom]) return UIViewContentModeBottom;
+    if ([gravity isEqualToString:kCAGravityLeft]) return UIViewContentModeLeft;
+    if ([gravity isEqualToString:kCAGravityRight]) return UIViewContentModeRight;
+    if ([gravity isEqualToString:kCAGravityTopLeft]) return UIViewContentModeTopLeft;
+    if ([gravity isEqualToString:kCAGravityTopRight]) return UIViewContentModeTopRight;
+    if ([gravity isEqualToString:kCAGravityBottomLeft]) return UIViewContentModeBottomLeft;
+    if ([gravity isEqualToString:kCAGravityBottomRight]) return UIViewContentModeBottomRight;
+    return UIViewContentModeScaleToFill;
+}
+
+static void expandVisualBounds(CALayer *layer, CALayer *root, CGRect *rect) {
+    if (!layer || layer.hidden || layer.opacity <= 0.01) return;
+    CGRect bounds = layer.bounds;
+    if (!CGRectIsEmpty(bounds)) {
+        CGRect inRoot = [layer convertRect:bounds toLayer:root];
+        if (!CGRectIsNull(inRoot) && !CGRectIsInfinite(inRoot)) *rect = CGRectUnion(*rect, inRoot);
+    }
+    if (layer.masksToBounds) return;
+    id delegate = layer.delegate;
+    if ([delegate isKindOfClass:UIImageView.class]) {
+        UIImageView *iv = (UIImageView *)delegate;
+        if (iv.image) {
+            CGRect drawn = contentRectInBounds(bounds, iv.image.size, iv.contentMode);
+            CGRect inRoot = [layer convertRect:drawn toLayer:root];
+            if (!CGRectIsNull(inRoot) && !CGRectIsInfinite(inRoot)) *rect = CGRectUnion(*rect, inRoot);
+        }
+    } else if (layer.contents && CFGetTypeID((__bridge CFTypeRef)layer.contents) == CGImageGetTypeID()) {
+        CGImageRef img = (__bridge CGImageRef)layer.contents;
+        CGFloat scale = layer.contentsScale > 0 ? layer.contentsScale : 1;
+        CGSize size = CGSizeMake(CGImageGetWidth(img) / scale, CGImageGetHeight(img) / scale);
+        CGRect drawn = contentRectInBounds(bounds, size, contentModeForGravity(layer.contentsGravity));
+        CGRect inRoot = [layer convertRect:drawn toLayer:root];
+        if (!CGRectIsNull(inRoot) && !CGRectIsInfinite(inRoot)) *rect = CGRectUnion(*rect, inRoot);
+    }
+    if ([layer isKindOfClass:CAShapeLayer.class]) {
+        CGPathRef path = ((CAShapeLayer *)layer).path;
+        if (path && !CGPathIsEmpty(path)) {
+            CGRect pathBox = CGPathGetPathBoundingBox(path);
+            CGFloat lw = ((CAShapeLayer *)layer).lineWidth;
+            if (lw > 0) pathBox = CGRectInset(pathBox, -lw / 2, -lw / 2);
+            CGRect inRoot = [layer convertRect:pathBox toLayer:root];
+            if (!CGRectIsNull(inRoot) && !CGRectIsInfinite(inRoot)) *rect = CGRectUnion(*rect, inRoot);
+        }
+    }
+    for (CALayer *child in layer.sublayers) expandVisualBounds(child, root, rect);
+}
+
+// Subtitle badges can overflow their bounds vertically when unclipped (e.g. a 16pt download glyph inside a 13pt
+// subtitle stack); snapshot the full unclipped visual extent so the rendered icon is not cropped top and bottom.
+static CGRect visualBoundsOf(UIView *badge) {
+    CGRect rect = badge.bounds;
+    if (CGRectIsEmpty(rect)) return rect;
+    expandVisualBounds(badge.layer, badge.layer, &rect);
+    CGFloat scale = badge.traitCollection.displayScale ?: UIScreen.mainScreen.scale;
+    if (scale > 0) {
+        CGFloat minX = floor(CGRectGetMinX(rect) * scale) / scale;
+        CGFloat minY = floor(CGRectGetMinY(rect) * scale) / scale;
+        CGFloat maxX = ceil(CGRectGetMaxX(rect) * scale) / scale;
+        CGFloat maxY = ceil(CGRectGetMaxY(rect) * scale) / scale;
+        rect = CGRectMake(minX, minY, maxX - minX, maxY - minY);
+    }
+    return rect;
+}
+
 // The badge as it draws, rendered the moment before it goes: an unplayable row's is grayed, so it is not cached.
-static UIImage *pictureOf(UIView *badge) {
+static UIImage *pictureOf(UIView *badge, CGRect visual) {
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat formatForTraitCollection:badge.traitCollection];
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:badge.bounds.size format:format];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:visual.size format:format];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        CGContextTranslateCTM(context.CGContext, -visual.origin.x, -visual.origin.y);
         [badge.layer renderInContext:context.CGContext];
     }];
 }
@@ -231,8 +340,10 @@ static void dropDrawnDownload(UIView *cell) {
 // traits, tint, fill, image, alpha and mask), else a new one drawn now.
 static UIImageView *drawnPictureFor(UIView *cell, const void *key, UIView *badge, SGRExplicitBadgeStyle style) {
     UIImage *sourceImage = imageViewOfBadge(badge).image;
+    CGRect visual = style == SGRExplicitBadgeSpotify ? visualBoundsOf(badge) : badge.bounds;
     SGRDrawnBadge *kept = objc_getAssociatedObject(cell, key);
-    if (kept && kept.style == style && kept.source == badge && CGSizeEqualToSize(kept.size, badge.bounds.size) && kept.alpha == badge.alpha
+    if (kept && kept.style == style && kept.source == badge && CGSizeEqualToSize(kept.size, badge.bounds.size)
+        && CGRectEqualToRect(kept.visualBounds, visual) && kept.alpha == badge.alpha
         && [kept.traits isEqual:badge.traitCollection] && sameColor(kept.tint, badge.tintColor)
         && sameColor(kept.fill, badge.backgroundColor) && kept.image == sourceImage && kept.mask == badge.layer.mask) return kept.view;
     dropDrawnForKey(cell, key);
@@ -241,7 +352,7 @@ static UIImageView *drawnPictureFor(UIView *cell, const void *key, UIView *badge
     UIImage *image;
     if (style == SGRExplicitBadgeSpotify) {
         objc_setAssociatedObject(cell, &kRenderingBadge, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        image = pictureOf(badge);
+        image = pictureOf(badge, visual);
         objc_setAssociatedObject(cell, &kRenderingBadge, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else image = SGRExplicitBadgeImage(style, MIN(badge.bounds.size.width, badge.bounds.size.height), SGRSecondary());
     kept.view = [[UIImageView alloc] initWithImage:image];
@@ -250,6 +361,7 @@ static UIImageView *drawnPictureFor(UIView *cell, const void *key, UIView *badge
     kept.view.isAccessibilityElement = NO;
     kept.source = badge;
     kept.size = badge.bounds.size;
+    kept.visualBounds = visual;
     kept.alpha = badge.alpha;
     kept.traits = badge.traitCollection;
     kept.tint = badge.tintColor;
@@ -309,6 +421,8 @@ static BOOL restoreCredit(UIView *cell) {
     if (title && !CGRectIsNull(change.narrowFrame) && CGRectEqualToRect(title.frame, change.narrowFrame)) title.frame = change.titleFrame;
     if (change.shiftedSubtitle && CGAffineTransformEqualToTransform(change.shiftedSubtitle.transform, change.subtitleShiftAfter))
         change.shiftedSubtitle.transform = change.subtitleShiftBefore;
+    if (change.movedDownload && change.downloadBadge && CGAffineTransformEqualToTransform(change.downloadBadge.transform, change.downloadShiftAfter))
+        change.downloadBadge.transform = change.downloadShiftBefore;
     if (change.artistHidden && change.subtitle.alpha == 0) change.subtitle.alpha = change.subtitleAlpha;
     if (change.badge.alpha == 0) change.badge.alpha = change.badgeAlpha;
     if (change.otherBadge.alpha == 0) change.otherBadge.alpha = change.otherBadgeAlpha;
@@ -476,6 +590,8 @@ static SGRCreditChange *startCreditChange(UIView *cell, UIView *subtitle, UIView
     change.indicatorShift = CGAffineTransformIdentity;
     change.subtitleShiftBefore = CGAffineTransformIdentity;
     change.subtitleShiftAfter = CGAffineTransformIdentity;
+    change.downloadShiftBefore = CGAffineTransformIdentity;
+    change.downloadShiftAfter = CGAffineTransformIdentity;
     if (hideArtistLine) {
         change.artistHidden = YES;
         change.subtitleAlpha = subtitle.alpha;
@@ -533,6 +649,14 @@ static void collapseBadgeGap(SGRCreditChange *change, UIView *row, UIView *subti
     subtitle.transform = change.subtitleShiftAfter;
 }
 
+static BOOL canTransformDownload(UIView *download, UIView *subtitle, UIView *row) {
+    if (!download || [download isDescendantOfView:subtitle]) return NO;
+    for (UIView *v = download.superview; v && v != row; v = v.superview) {
+        if (v.clipsToBounds) return NO;
+    }
+    return YES;
+}
+
 static void applyCredit(UIView *cell, UIView *row, UIView *page, UIView *container, UIView *subtitle, UILabel *title, UIView *indicator) {
     if (!title) return;
     NSString *album = hidesCredits() ? objc_getAssociatedObject(page, &kArtistKey) : nil;
@@ -557,7 +681,9 @@ static void applyCredit(UIView *cell, UIView *row, UIView *page, UIView *contain
     CGRect frame = title.frame;
     NSTextAlignment alignment = title.textAlignment;
     BOOL textAtRight = alignment == NSTextAlignmentRight || (alignment == NSTextAlignmentNatural && rtl);
-    CGFloat downloadRoom = drawDownload ? download.bounds.size.width + kBadgeGap : 0;
+    BOOL liveDownload = drawDownload && canTransformDownload(download, subtitle, row);
+    CGSize downloadSize = drawDownload ? (liveDownload ? download.bounds.size : visualBoundsOf(download).size) : CGSizeZero;
+    CGFloat downloadRoom = drawDownload ? downloadSize.width + kBadgeGap : 0;
     CGFloat badgeRoom = drawBadge ? badge.bounds.size.width + kBadgeGap : 0;
     CGFloat narrowWidth = frame.size.width;
     BOOL transformIdentity = CGAffineTransformIsIdentity(title.transform);
@@ -610,7 +736,7 @@ static void applyCredit(UIView *cell, UIView *row, UIView *page, UIView *contain
     }
 
     UIImageView *drawn = canPlaceBadge ? drawnBadgeFor(cell, badge, style) : nil;
-    UIImageView *drawnDownload = canPlaceDownload ? drawnDownloadFor(cell, download) : nil;
+    UIImageView *drawnDownload = (canPlaceDownload && !liveDownload) ? drawnDownloadFor(cell, download) : nil;
     SGRCreditChange *change = startCreditChange(cell, subtitle, loadedContainer, hideArtistLine);
     change.subtitleOccupied = occupied;
     if (centerTitle || canPlaceBadge || canPlaceDownload) {
@@ -649,11 +775,7 @@ static void applyCredit(UIView *cell, UIView *row, UIView *page, UIView *contain
     }
 
     if (canPlaceDownload) {
-        // The snapshot includes the source layer's opacity, but not its parents'.
-        CGFloat alpha = 1;
-        for (UIView *v = download.superview; v != row; v = v.superview) alpha *= v.alpha;
-        drawnDownload.alpha = alpha;
-        CGSize size = download.bounds.size;
+        CGSize size = downloadSize;
         CGFloat indent = titleIndent(title);
         CGFloat x = textAtRight ? narrowWidth - indent + kBadgeGap : indent - kBadgeGap - size.width;
         CGFloat y = (title.bounds.size.height - size.height) / 2;
@@ -664,14 +786,30 @@ static void applyCredit(UIView *cell, UIView *row, UIView *page, UIView *contain
         }
         CGRect inTitle = CGRectMake(x, y, size.width, size.height);
         // Through the title, whose transform the conversion takes along.
-        drawnDownload.frame = [title convertRect:inTitle toView:row];
-        if (drawnDownload.superview != row) [row addSubview:drawnDownload];
-        change.drawnDownload = drawnDownload;
+        CGRect targetInRow = [title convertRect:inTitle toView:row];
+        if (liveDownload) {
+            CGFloat scale = row.window.screen.scale ?: UIScreen.mainScreen.scale;
+            CGPoint currentCenter = [download convertPoint:CGPointMake(CGRectGetMidX(download.bounds), CGRectGetMidY(download.bounds)) toView:row];
+            CGFloat dx = round((CGRectGetMidX(targetInRow) - currentCenter.x) * scale) / scale;
+            CGFloat dy = round((CGRectGetMidY(targetInRow) - currentCenter.y) * scale) / scale;
+            change.movedDownload = YES;
+            change.downloadShiftBefore = download.transform;
+            change.downloadShiftAfter = CGAffineTransformTranslate(download.transform, dx, dy);
+            download.transform = change.downloadShiftAfter;
+        } else {
+            // The snapshot includes the source layer's opacity, but not its parents'.
+            CGFloat alpha = 1;
+            for (UIView *v = download.superview; v != row; v = v.superview) alpha *= v.alpha;
+            drawnDownload.alpha = alpha;
+            drawnDownload.frame = targetInRow;
+            if (drawnDownload.superview != row) [row addSubview:drawnDownload];
+            change.drawnDownload = drawnDownload;
+        }
     }
     if (drawDownload) {
         change.downloadBadge = download;
         change.downloadBadgeAlpha = download.alpha;
-        if (canPlaceDownload) {
+        if (canPlaceDownload && !liveDownload) {
             silenceBadge(cell, download, change);
             UIImageView *downloadImageView = imageViewOfBadge(download);
             if (downloadImageView) {
@@ -1555,7 +1693,7 @@ static void applyRow(UIView *cell, UIView *page) {
         } else number.center = CGPointMake(number.center.x, CGRectGetMidY([title convertRect:title.bounds toView:surface]));
     }
     SGRCreditChange *credit = objc_getAssociatedObject(cell, &kChangeKey);
-    if (number || credit.drawnBadge || credit.drawnDownload) keepTitleLayout(cell, title);
+    if (number || credit.drawnBadge || credit.drawnDownload || credit.movedDownload) keepTitleLayout(cell, title);
     if (mark) SGRMountBars(cell, surface, number.frame, 0, kCACornerCurveContinuous, YES, indicator, number.text.length ? number : nil);
     else SGRWithdrawBars(cell);
     SGRFieldStyleTrack(cell, title, wrapper, mark ? surface.subviews.lastObject : nil, surface, SGRAlbumResolvedColor(cell));
@@ -1597,7 +1735,7 @@ static void rowLaidOut(UIView *view) {
         badge != applied.badge || other != applied.otherBadge ||
         (applied.artistHidden && download != applied.downloadBadge) ||
         (!applied.badgeSkipped && (wantDrawn != (applied.drawnBadge != nil))) ||
-        (!applied.downloadSkipped && (wantDownload != (applied.drawnDownload != nil))))
+        (!applied.downloadSkipped && (wantDownload != (applied.drawnDownload != nil || applied.movedDownload))))
         [cell setNeedsLayout];
 }
 

@@ -97,6 +97,7 @@ void SGAutoMixPreferencesAvailable(id preferences);
 void SGAutoMixPreferenceChanged(id preferences, NSString *key, id value);
 void SGAutoMixPlayerStateChanged(id state);
 void SGAutoMixPlayerReported(id state);
+void SGAutoMixPlaybackLocationChanged(void);
 void SGAutoMixPlayerAvailable(id player);
 BOOL SGAutoMixApplyCurrentPlayback(void);
 BOOL SGAutoMixPreviewTransition(void);

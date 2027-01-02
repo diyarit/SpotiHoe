@@ -82,10 +82,24 @@ static id<MTLRenderCommandEncoder> beginPass(id<MTLCommandBuffer> command, id<MT
     UIColor *_colors[4];
 }
 
+static id<MTLDevice> sharedMetalDevice(void) {
+    static id<MTLDevice> device;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ device = MTLCreateSystemDefaultDevice(); });
+    return device;
+}
+
+static id<MTLCommandQueue> sharedMetalQueue(id<MTLDevice> device) {
+    static id<MTLCommandQueue> queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [device newCommandQueue]; });
+    return queue;
+}
+
 - (instancetype)initWithShader:(SGPortShader *)shader {
     if (!(self = [super init])) return nil;
-    _device = MTLCreateSystemDefaultDevice();
-    _queue = [_device newCommandQueue];
+    _device = sharedMetalDevice();
+    _queue = _device ? sharedMetalQueue(_device) : nil;
     if (!_queue) {
         _problem = SGL(@"clover.metal.queue", @"Metal command queue unavailable.");
         return self;
@@ -780,6 +794,15 @@ static id<MTLRenderCommandEncoder> beginPass(id<MTLCommandBuffer> command, id<MT
         [copy endEncoding];
     }
     return command;
+}
+
+- (void)purgeTransientTextures {
+    _previous = nil;
+    _map = nil;
+    _background = nil;
+    _state = nil;
+    _nextState = nil;
+    for (NSUInteger i = 0; i < frameCapacity; i++) _sound[i] = nil;
 }
 
 - (id<MTLCommandBuffer>)draw:(SGPortFrame)frame into:(id<MTLTexture>)target opaque:(BOOL)opaque {

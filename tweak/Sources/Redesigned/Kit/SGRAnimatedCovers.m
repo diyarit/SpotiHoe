@@ -393,12 +393,30 @@ static void observeScrollEnd(void) {
     return s.parent.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ?
         CGRectGetMaxX(a) > CGRectGetMaxX(b) : CGRectGetMinX(a) < CGRectGetMinX(b);
 }
+static AVPlayerItem *extraCoverTemplateItem(NSURL *file) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
+    if ([asset tracksWithMediaType:AVMediaTypeAudio].count > 0) {
+        AVAssetTrack *video = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (video) {
+            AVMutableComposition *composition = [AVMutableComposition composition];
+            AVMutableCompositionTrack *track = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+            if ([track insertTimeRange:video.timeRange ofTrack:video atTime:kCMTimeZero error:nil]) {
+                track.preferredTransform = video.preferredTransform;
+                return [AVPlayerItem playerItemWithAsset:composition];
+            }
+        }
+    }
+    return [AVPlayerItem playerItemWithAsset:asset];
+}
 - (void)prepare:(NSURL *)file {
     _lease = file;
     _player = [AVQueuePlayer new]; _player.muted = YES; _player.volume = 0;
+    _player.allowsExternalPlayback = NO;
+    _player.usesExternalPlaybackWhileExternalScreenIsActive = NO;
+    if (@available(iOS 15.0, *)) _player.audiovisualBackgroundPlaybackPolicy = AVPlayerAudiovisualBackgroundPlaybackPolicyPauses;
     [self signalRelease:_player key:&kRetired];
     _player.preventsDisplaySleepDuringVideoPlayback = NO;
-    _loop = [[AVPlayerLooper alloc] initWithPlayer:_player templateItem:[AVPlayerItem playerItemWithURL:file] timeRange:kCMTimeRangeInvalid];
+    _loop = [[AVPlayerLooper alloc] initWithPlayer:_player templateItem:extraCoverTemplateItem(file) timeRange:kCMTimeRangeInvalid];
     _layer = [AVPlayerLayer playerLayerWithPlayer:_player];
     _layer.videoGravity = AVLayerVideoGravityResizeAspectFill;
     _layer.hidden = _layer.masksToBounds = YES;

@@ -72,7 +72,9 @@ NSString *SGURIString(id value) {
 }
 SPTPlayerState *SGPlayerState(void) { return g_state; }
 void SGAddPlayerStateObserver(id<SGPlayerStateObserver> observer) {}
-BOOL SGPlayerPlaybackIsLocal(void) { return YES; }
+static BOOL g_localPlayback = YES;
+BOOL SGPlayerPlaybackIsLocal(void) { return g_localPlayback; }
+BOOL SGPlayerPlaybackIsRemote(void) { return !g_localPlayback; }
 BOOL SGSingOn(void) { return g_singOn; }
 NSString *SGLosslessStoreFile(NSString *uri, NSString *title, double duration) {
     return g_losslessFiles[uri];
@@ -965,6 +967,20 @@ int main(void) {
         g_state = state(@"spotify:track:pauseB", @"spotify:track:pauseC", playlist, 180, 4.5, 380);
         SGAutoMixPlayerStateChanged(g_state);
         check(SGAppleAutoMixCoreSkipHeld(), @"skipping after a long pause well before the mix window holds the transition");
+
+        // Remote Connect playback (playing on another device): AutoMix must disarm without touching
+        // Spotify preferences, holding skip, seeking, or shuffling the remote queue.
+        g_localPlayback = NO;
+        SGAutoMixPlaybackLocationChanged();
+        NSInteger queueFetchesBefore = g_shuffleFetchCalls;
+        g_state = state(@"spotify:track:remA", @"spotify:track:remB", playlist, 200, 25, 400);
+        SGAutoMixPlayerStateChanged(g_state);
+        g_state = state(@"spotify:track:remB", @"spotify:track:remC", playlist, 180, 12.0, 405);
+        SGAutoMixPlayerStateChanged(g_state);
+        check(!SGAppleAutoMixCoreSkipHeld() && !g_appleCoreActive && g_shuffleFetchCalls == queueFetchesBefore,
+              @"remote Connect playback leaves host track, preferences, and queue untouched");
+        g_localPlayback = YES;
+        SGAutoMixPlaybackLocationChanged();
 
         // Leave pending timers harmless for the rest of the process.
         [NSUserDefaults.standardUserDefaults setBool:NO forKey:SGKeyAutoMix];
