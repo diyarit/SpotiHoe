@@ -245,6 +245,7 @@ static CGFloat height(float rms) {
     [center addObserver:self selector:@selector(changed) name:SGSingChangedNotification object:nil];
     [center addObserver:self selector:@selector(levelSettingChanged) name:NSUserDefaultsDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(activity:) name:UIApplicationWillResignActiveNotification object:nil];
+    [center addObserver:self selector:@selector(activity:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [center addObserver:self selector:@selector(activity:) name:UIApplicationDidBecomeActiveNotification object:nil];
     SGAddPlayerStateObserver(self);
     [self refresh];
@@ -321,7 +322,8 @@ static CGFloat height(float rms) {
 }
 
 - (void)activity:(NSNotification *)note {
-    _inactive = [note.name isEqual:UIApplicationWillResignActiveNotification];
+    _inactive = [note.name isEqual:UIApplicationWillResignActiveNotification] ||
+                [note.name isEqual:UIApplicationDidEnterBackgroundNotification];
     [self updateVisibility];
 }
 
@@ -352,13 +354,16 @@ static CGFloat height(float rms) {
     // Waiting at As sung is woken by reading levels. Don't wait for Singing before the first read.
     SPTPlayerState *player = SGPlayerState();
     SGSingState state = SGSingCurrentState();
-    BOOL run = _graphVisible && player && !player.isPaused &&
+    BOOL run = !_inactive && _graphVisible &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        player && !player.isPaused &&
         (state == SGSingStatePreparing || state == SGSingStateWaiting || state == SGSingStateBuffering ||
          state == SGSingStateSinging || state == SGSingStateBehind);
     if (!run) { [_timer invalidate]; _timer = nil; }
     else if (!_timer) {
         __weak typeof(self) weakSelf = self;
         _timer = [NSTimer timerWithTimeInterval:kPoll repeats:YES block:^(NSTimer *timer) { [weakSelf tick]; }];
+        _timer.tolerance = kPoll * 0.2;
         [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
     }
 }
@@ -436,6 +441,10 @@ static CGFloat height(float rms) {
 }
 
 - (void)tick {
+    if (_inactive || !_graphVisible || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self scheduleGraph];
+        return;
+    }
     _ticks++;
     [self drawLines:YES];
 }

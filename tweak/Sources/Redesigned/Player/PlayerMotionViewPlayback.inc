@@ -1,9 +1,10 @@
 // While the clip plays, the foot takes its colors from the clip's frames. The output is on the item the player has
 // now (the looper swaps items, and an output belongs to one at a time).
 - (void)startLive {
-    if (_liveTimer) return;
+    if (_liveTimer || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     __weak SGRPlayerMotionView *weakSelf = self;
     _liveTimer = [NSTimer timerWithTimeInterval:kLiveEvery repeats:YES block:^(NSTimer *timer) { [weakSelf liveTick]; }];
+    _liveTimer.tolerance = kLiveEvery * 0.25;
     [NSRunLoop.mainRunLoop addTimer:_liveTimer forMode:NSRunLoopCommonModes];
 }
 
@@ -20,6 +21,10 @@
 }
 
 - (void)liveTick {
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self stopLive];
+        return;
+    }
     AVPlayerItem *item = _player.currentItem;
     if (_inCover || !item || !_veilRow || !self.window) return;
     if (!_liveOutput) {

@@ -225,6 +225,7 @@ static CAReplicatorLayer *softCopy(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     SGRObserveSceneChanges(self, @selector(updateMotion));
     for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, UIApplicationWillResignActiveNotification,
+                                      UIApplicationDidEnterBackgroundNotification,
                                       NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification,
                                       UIAccessibilityReduceMotionStatusDidChangeNotification]) {
         [center addObserver:self selector:@selector(updateMotionSoon) name:name object:nil];
@@ -428,8 +429,12 @@ static CAReplicatorLayer *softCopy(void) {
     [CATransaction commit];
 }
 
-// The power state is reported off the main thread.
+// Power and thermal notifications can arrive off the main thread; UIKit lifecycle notifications run synchronously on main.
 - (void)updateMotionSoon {
+    if (NSThread.isMainThread) {
+        [self updateMotion];
+        return;
+    }
     __weak SGRPlayerMotionView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf updateMotion]; });
 }

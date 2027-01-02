@@ -1773,7 +1773,11 @@ static void checkSlotSelection(UIView *parent) {
     return self;
 }
 
-- (void)playerStateDidReport:(SPTPlayerState *)state { bindPlayerHost(); SGRPlayerRefreshCoverSpin(); }
+- (void)playerStateDidReport:(SPTPlayerState *)state {
+    if (!coverActive()) return;
+    bindPlayerHost();
+    SGRPlayerRefreshCoverSpin();
+}
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     if (!coverActive()) return;
     bindPlayerHost();

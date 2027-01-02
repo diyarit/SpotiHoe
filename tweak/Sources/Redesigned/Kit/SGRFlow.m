@@ -65,11 +65,17 @@ static NSArray *discColors(UIColor *color) {
     CFTimeInterval _elapsed, _since;
     NSTimer *_steps;   // moves the discs while it drifts
     BOOL _moving;
+    BOOL _inactive;
     UIColor *_baseColor;
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
+    _inactive = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(appResigned) name:UIApplicationWillResignActiveNotification object:nil];
+    [center addObserver:self selector:@selector(appResigned) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(appBecameActive) name:UIApplicationDidBecomeActiveNotification object:nil];
     self.actions = noActions();
     self.shouldRasterize = YES;
     self.rasterizationScale = kDrawScale;
@@ -177,7 +183,18 @@ static BOOL readRGB(CGColorRef color, CGFloat rgb[3]) {
 #pragma mark - moving
 
 - (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [_steps invalidate];
+}
+
+- (void)appResigned {
+    _inactive = YES;
+    [self stop];
+}
+
+- (void)appBecameActive {
+    _inactive = NO;
+    if (_moving) [self start];
 }
 
 - (void)setMoving:(BOOL)moving {
@@ -188,7 +205,8 @@ static BOOL readRGB(CGColorRef color, CGFloat rgb[3]) {
 }
 
 - (void)start {
-    if (self.bounds.size.width < 1 || _steps) return;
+    if (self.bounds.size.width < 1 || _steps || _inactive ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     _since = CACurrentMediaTime();
     __weak SGRFlowLayer *weakSelf = self;
     _steps = [NSTimer timerWithTimeInterval:1 / kStepsPerSecond repeats:YES block:^(NSTimer *timer) { [weakSelf step]; }];
@@ -201,6 +219,10 @@ static BOOL readRGB(CGColorRef color, CGFloat rgb[3]) {
 // Every disc where the drift so far puts it: on its loop, an ellipse round a center one radius to the side of its
 // resting place, so it starts and ends there, and at its breath's size, eased at both ends of each breath.
 - (void)step {
+    if (_inactive || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self stop];
+        return;
+    }
     CGSize size = self.bounds.size;
     CFTimeInterval seconds = _elapsed + (_since > 0 ? CACurrentMediaTime() - _since : 0);
     [CATransaction begin];

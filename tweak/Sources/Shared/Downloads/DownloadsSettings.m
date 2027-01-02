@@ -197,15 +197,45 @@ static char kCardGlassKey;
 @implementation SGDownloadsPage {
     SGDownloadsCard *_card;
     NSTimer *_timer;
+    BOOL _visible;
+    BOOL _active;
     BOOL _lastActive;
     NSString *_lastSummary;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    _active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(appResigned) name:UIApplicationWillResignActiveNotification object:nil];
+    [center addObserver:self selector:@selector(appResigned) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(appBecameActive) name:UIApplicationDidBecomeActiveNotification object:nil];
     _card = [[SGDownloadsCard alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 160)];
     [_card update];
     self.tableView.tableHeaderView = _card;
+}
+
+- (void)updateTimer {
+    if (_visible && _active && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+        if (!_timer) {
+            _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(pollState) userInfo:nil repeats:YES];
+            _timer.tolerance = 0.3;
+        }
+    } else {
+        [_timer invalidate];
+        _timer = nil;
+    }
+}
+
+- (void)appResigned {
+    _active = NO;
+    [self updateTimer];
+}
+
+- (void)appBecameActive {
+    _active = YES;
+    [self updateTimer];
+    if (_visible) [self pollState];
 }
 
 - (void)downloadsChanged {
@@ -229,19 +259,21 @@ static char kCardGlassKey;
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    _visible = YES;
     [NSNotificationCenter.defaultCenter removeObserver:self name:SGDownloadsDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(downloadsChanged) name:SGDownloadsDidChangeNotification object:nil];
     _lastActive = SGDownloadsAvailable() && SGDownloadsActive();
     _lastSummary = SGDownloadsSummary();
     [_card update];
-    if (!_timer) {
-        _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(pollState) userInfo:nil repeats:YES];
-        _timer.tolerance = 0.3;
-    }
+    [self updateTimer];
     [self refreshRows];
 }
 
 - (void)pollState {
+    if (!_visible || !_active || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self updateTimer];
+        return;
+    }
     BOOL active = SGDownloadsAvailable() && SGDownloadsActive();
     NSString *summary = SGDownloadsSummary();
     if (active == _lastActive && [summary isEqualToString:_lastSummary]) return;
@@ -258,8 +290,8 @@ static char kCardGlassKey;
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [_timer invalidate];
-    _timer = nil;
+    _visible = NO;
+    [self updateTimer];
     [NSNotificationCenter.defaultCenter removeObserver:self name:SGDownloadsDidChangeNotification object:nil];
 }
 

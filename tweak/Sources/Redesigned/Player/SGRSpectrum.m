@@ -73,15 +73,15 @@ static void analyse(void) {
         float level = sum > 0 ? 10 * log10f(sum * scale) : SGRSpectrumFloor;
         atomic_store_explicit(&sg_levels[band], fmaxf(SGRSpectrumFloor, level), memory_order_relaxed);
     }
-    // Sequentially consistent atomics make the odd/even snapshot guard safe even while the reader races
-    // the writer. There are no retries, allocations, locks or Objective-C calls on the render thread.
-    atomic_fetch_add(&sg_waveformSequence, 1);
+    // Release/acquire sequence counters bracket relaxed sample writes so the render thread avoids per-sample barriers.
+    atomic_fetch_add_explicit(&sg_waveformSequence, 1, memory_order_release);
+    atomic_thread_fence(memory_order_release);
     for (int i = 0; i < SGRSpectrumWaveformSamples; i++) {
         uint32_t at = (sg_at + kSize - 4 * SGRSpectrumWaveformSamples + 4 * i) & (kSize - 1);
         float value = sg_ring[at];
-        atomic_store(&sg_waveform[i], isfinite(value) ? fmaxf(-1, fminf(1, value)) : 0);
+        atomic_store_explicit(&sg_waveform[i], isfinite(value) ? fmaxf(-1, fminf(1, value)) : 0, memory_order_relaxed);
     }
-    atomic_fetch_add(&sg_waveformSequence, 1);
+    atomic_fetch_add_explicit(&sg_waveformSequence, 1, memory_order_release);
     atomic_fetch_add_explicit(&sg_generation, 1, memory_order_release);
 }
 
@@ -116,10 +116,12 @@ uint64_t SGRSpectrumRead(float levels[SGRSpectrumBands]) {
 
 uint64_t SGRSpectrumReadWaveform(float samples[SGRSpectrumWaveformSamples]) {
     for (int attempt = 0; attempt < 3; attempt++) {
-        uint64_t before = atomic_load(&sg_waveformSequence);
+        uint64_t before = atomic_load_explicit(&sg_waveformSequence, memory_order_acquire);
         if (!before || (before & 1)) continue;
-        for (int i = 0; i < SGRSpectrumWaveformSamples; i++) samples[i] = atomic_load(&sg_waveform[i]);
-        if (before == atomic_load(&sg_waveformSequence)) return before / 2;
+        for (int i = 0; i < SGRSpectrumWaveformSamples; i++)
+            samples[i] = atomic_load_explicit(&sg_waveform[i], memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
+        if (before == atomic_load_explicit(&sg_waveformSequence, memory_order_acquire)) return before / 2;
     }
     memset(samples, 0, SGRSpectrumWaveformSamples * sizeof(float));
     return 0;

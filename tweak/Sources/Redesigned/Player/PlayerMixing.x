@@ -23,8 +23,17 @@ static char kCapsuleKey;
 static UIView *sg_pill, *sg_rail, *sg_fill;
 static UILabel *sg_label;
 static BOOL sg_shown;
+static BOOL sg_inactive;
 static float sg_rate;
 static CADisplayLink *sg_link;
+static __weak UIView *sg_mountParent;
+
+static BOOL pillForegroundActive(void) {
+    if (sg_inactive || !sg_pill || !sg_pill.superview || !sg_pill.window) return NO;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return NO;
+    UIWindowScene *scene = sg_pill.window.windowScene;
+    return !scene || scene.activationState == UISceneActivationStateForegroundActive;
+}
 
 static CGFloat pillHeight(void) {
     return ceil(sg_label.font.lineHeight) + kPadTop + kGap + kRailHeight + kPadBottom;
@@ -70,6 +79,11 @@ static void pillTearDown(void) {
 
 static void pillTick(CADisplayLink *link) {
     if (!sg_pill || sg_pill.superview == nil || sg_pill.window == nil) {
+        pillTearDown();
+        return;
+    }
+    if (!pillForegroundActive() || !SGAutoMixEnabled()) {
+        pillShow(NO);
         pillTearDown();
         return;
     }
@@ -138,11 +152,26 @@ static UIView *playerHolding(UIView *view) {
     return nil;
 }
 
+static void pillSyncLink(void) {
+    if (!SGAutoMixEnabled() || !pillForegroundActive()) {
+        if (!SGAutoMixEnabled()) pillShow(NO);
+        pillTearDown();
+        return;
+    }
+    if (!sg_link) {
+        sg_rate = SGRReduceMotion() ? 4 : 2;
+        sg_link = [CADisplayLink displayLinkWithTarget:sg_driver selector:@selector(tick:)];
+        [sg_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+        sg_link.preferredFrameRateRange = CAFrameRateRangeMake(sg_rate / 2, sg_rate, sg_rate);
+    }
+}
+
 static void pillMount(UIViewController *unit) {
     UIView *header = unit.viewIfLoaded;
     if (!header) return;
     UIView *parent = playerHolding(header) ?: header.superview;
     if (!parent) return;
+    sg_mountParent = parent;
     if (!sg_driver) sg_driver = [SGRMixDriver new];
     if (!sg_pill) {
         sg_pill = [UIView new];
@@ -185,12 +214,7 @@ static void pillMount(UIViewController *unit) {
     CGFloat measured = MIN(ceil([sg_label.text sizeWithAttributes:@{NSFontAttributeName: sg_label.font}].width) + 2 * kPadX, most);
     pillResize(MAX(measured, kMinWidth));
     pillPlace(parent, top);
-    if (!sg_link) {
-        sg_rate = SGRReduceMotion() ? 4 : 2;
-        sg_link = [CADisplayLink displayLinkWithTarget:sg_driver selector:@selector(tick:)];
-        [sg_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-        sg_link.preferredFrameRateRange = CAFrameRateRangeMake(sg_rate / 2, sg_rate, sg_rate);
-    }
+    pillSyncLink();
 }
 
 void SGRPlayerMixPillRelayout(UIViewController *unit) {
@@ -216,6 +240,24 @@ void SGRPlayerMixPillRelayout(UIViewController *unit) {
 
 %ctor {
     if (!SGRedesignedUI()) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification,
+                                      UISceneDidEnterBackgroundNotification]) {
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            sg_inactive = YES;
+            pillTearDown();
+        }];
+    }
+    for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, UISceneWillEnterForegroundNotification,
+                                      UISceneDidActivateNotification]) {
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            sg_inactive = NO;
+            pillSyncLink();
+        }];
+    }
+    [center addObserverForName:SGAutoMixStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        pillSyncLink();
+    }];
     %init;
     SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl18HeaderElementsUnit"]);
 }

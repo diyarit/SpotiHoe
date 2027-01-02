@@ -1,8 +1,12 @@
 // The music's spectrum in three bands (SGMusicSpectrum.h).
 #import <Accelerate/Accelerate.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <UIKit/UIKit.h>
 #import <stdatomic.h>
 #import <os/lock.h>
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#import <arm_neon.h>
+#endif
 #import "Core/SGCore.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Player/SGPCMRead.h"
@@ -21,6 +25,7 @@ static const float kBandEdge[kBands][2] = {{20, 300}, {300, 3500}, {3500, 24000}
 enum { kKept = 16 };
 
 static atomic_bool sg_wanted;
+static atomic_bool sg_appActive = ATOMIC_VAR_INIT(true);
 static atomic_bool sg_fresh;                     // the next buffer starts a new frame, as a tap started anew does
 static _Atomic uint64_t sg_layout;              // format flags | channels << 32 | bytes << 48, 0 for none
 static _Atomic uint64_t sg_sampleRateBits;
@@ -31,6 +36,8 @@ static _Atomic uint64_t sg_readings;            // how many readings there have 
 static FFTSetup sg_fft;
 static float sg_frame[kN], sg_real[kHalf], sg_imag[kHalf], sg_power[kHalf];
 static UInt32 sg_fill;
+// Precomputed contiguous bin ranges matching kBandEdge[b][0] < (float)(k * kTapRate / kN) <= kBandEdge[b][1].
+static vDSP_Length sg_bandStart[kBands], sg_bandCount[kBands];
 
 // The resampler to 48 kHz: windowed sinc, kTaps a side, its kernel tabled in kPhases steps between samples for the
 // rate it was made for.
@@ -39,7 +46,8 @@ static float sg_kernel[kPhases + 1][2 * kTaps];
 static double sg_kernelRate;
 static os_unfair_lock sg_kernelLock = OS_UNFAIR_LOCK_INIT;
 static dispatch_queue_t sg_kernelQueue;
-static float sg_held[kHeld];                    // the latest input samples, a ring
+// Mirrored ring buffer (2 * kHeld): writing both [slot] and [slot + kHeld] keeps any 32-tap window contiguous for SIMD.
+static float sg_held[2 * kHeld];
 static uint64_t sg_heard;                       // input samples heard since the frame began
 static double sg_next;                          // where the next 48 kHz sample falls, in input samples
 
@@ -100,12 +108,14 @@ static void analyze(void) {
     vDSP_sve(sg_power, 1, &total, kHalf);
     if (!(total > 0)) return;
     float loudness = 20 * log10f(total) / 120;
+    float invTotal = 1.0f / total;
     float shares[kBands] = {0};
-    for (int k = 0; k < kHalf; k++) {
-        float frequency = (float)(k * kTapRate / kN);
-        for (int b = 0; b < kBands; b++) {
-            if (frequency > kBandEdge[b][0] && frequency <= kBandEdge[b][1]) shares[b] += sg_power[k] / total;
-        }
+    for (int b = 0; b < kBands; b++) {
+        vDSP_Length count = sg_bandCount[b];
+        if (!count) continue;
+        float bandPower = 0;
+        vDSP_sve(sg_power + sg_bandStart[b], 1, &bandPower, count);
+        shares[b] = bandPower * invTotal;
     }
     uint64_t reading = atomic_load_explicit(&sg_readings, memory_order_relaxed);
     for (int b = 0; b < kBands; b++) {
@@ -133,19 +143,37 @@ static void take(float sample, double rate) {
         return;
     }
     if (sg_heard == 0) sg_next = kTaps - 1;
-    sg_held[sg_heard % kHeld] = sample;
+    UInt32 slot = (UInt32)(sg_heard & (kHeld - 1));
+    sg_held[slot] = sample;
+    sg_held[slot + kHeld] = sample;
     sg_heard++;
     double step = rate / kTapRate;
     while (sg_next + kTaps < (double)sg_heard) {
         uint64_t whole = (uint64_t)sg_next;
         double fraction = (sg_next - whole) * kPhases;
         int phase = (int)fraction;
-        float mix = (float)(fraction - phase), out = 0;
+        float mix = (float)(fraction - phase);
         const float *a = sg_kernel[phase], *b = sg_kernel[phase + 1];
-        for (int k = 0; k < 2 * kTaps; k++) {
-            float x = sg_held[(whole - (kTaps - 1) + k) % kHeld];
-            out += x * (a[k] + mix * (b[k] - a[k]));
+        const float *x = sg_held + ((whole - (kTaps - 1)) & (kHeld - 1));
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+        float32x4_t vmix = vdupq_n_f32(mix);
+        float32x4_t acc0 = vdupq_n_f32(0), acc1 = vdupq_n_f32(0);
+        for (int k = 0; k < 2 * kTaps; k += 8) {
+            float32x4_t va0 = vld1q_f32(a + k);
+            float32x4_t vb0 = vld1q_f32(b + k);
+            float32x4_t vx0 = vld1q_f32(x + k);
+            acc0 = vfmaq_f32(acc0, vx0, vfmaq_f32(va0, vmix, vsubq_f32(vb0, va0)));
+
+            float32x4_t va1 = vld1q_f32(a + k + 4);
+            float32x4_t vb1 = vld1q_f32(b + k + 4);
+            float32x4_t vx1 = vld1q_f32(x + k + 4);
+            acc1 = vfmaq_f32(acc1, vx1, vfmaq_f32(va1, vmix, vsubq_f32(vb1, va1)));
         }
+        float out = vaddvq_f32(vaddq_f32(acc0, acc1));
+#else
+        float out = 0;
+        for (int k = 0; k < 2 * kTaps; k++) out += x[k] * (a[k] + mix * (b[k] - a[k]));
+#endif
         hear(out);
         sg_next += step;
     }
@@ -155,7 +183,7 @@ static void take(float sample, double rate) {
 static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus,
                          UInt32 frames, AudioBufferList *data) {
     if (!(*flags & kAudioUnitRenderAction_PostRender) || bus != 0 || !data || !data->mNumberBuffers || !frames) return noErr;
-    if (!atomic_load_explicit(&sg_wanted, memory_order_relaxed) || !sg_fft) return noErr;
+    if (!atomic_load_explicit(&sg_wanted, memory_order_relaxed) || !atomic_load_explicit(&sg_appActive, memory_order_relaxed) || !sg_fft) return noErr;
     if (*flags & kAudioUnitRenderAction_OutputIsSilence) return noErr;
     if (!SGPlayerBeginProcessing((AudioUnit)refCon)) return noErr;
     uint64_t layout = atomic_load_explicit(&sg_layout, memory_order_relaxed);
@@ -234,6 +262,29 @@ void SGMusicSpectrumAddReader(void) {
     dispatch_once(&once, ^{
         sg_fft = vDSP_create_fftsetup(kLog2N, kFFTRadix2);
         sg_kernelQueue = dispatch_queue_create("spotihoe.fluid.kernel", DISPATCH_QUEUE_SERIAL);
+        for (int b = 0; b < kBands; b++) {
+            vDSP_Length start = kHalf, count = 0;
+            for (vDSP_Length k = 0; k < kHalf; k++) {
+                float frequency = (float)(k * kTapRate / kN);
+                if (frequency > kBandEdge[b][0] && frequency <= kBandEdge[b][1]) {
+                    if (count == 0) start = k;
+                    count++;
+                }
+            }
+            sg_bandStart[b] = start;
+            sg_bandCount[b] = count;
+        }
+        atomic_store_explicit(&sg_appActive, UIApplication.sharedApplication.applicationState == UIApplicationStateActive, memory_order_release);
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification]) {
+            [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                atomic_store_explicit(&sg_appActive, false, memory_order_release);
+            }];
+        }
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            atomic_store_explicit(&sg_fresh, true, memory_order_relaxed);
+            atomic_store_explicit(&sg_appActive, true, memory_order_release);
+        }];
     });
     atomic_store(&sg_wanted, true);
     sg_registered = sg_fft && SGPlayerSetDemandWatcher(listenTo, YES);

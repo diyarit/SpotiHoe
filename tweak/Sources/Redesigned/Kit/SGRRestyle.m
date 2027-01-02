@@ -1008,6 +1008,7 @@ static const CGFloat kInkLeastHeadroom = 0.05;
 static char kInkObserverKey, kInkRevealKey;
 static __weak UIView *sg_inkSource;
 static NSTimer *sg_inkTimer;
+static NSTimer *sg_inkFollowTimer;
 static NSHashTable<UIView *> *sg_inkObservers;
 static NSHashTable *sg_inkBackgroundedScenes;
 static float sg_inkRows[kInkRows];
@@ -1040,6 +1041,15 @@ static void ensureInkSceneObserver(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         sg_inkBackgroundedScenes = [NSHashTable weakObjectsHashTable];
+        for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                dispatch_block_t apply = ^{
+                    if (sg_inkSource || sg_inkTimer || sg_inkFollowTimer) SGRBackdropInkSetSource(nil, NO);
+                };
+                if (NSThread.isMainThread) apply();
+                else dispatch_async(dispatch_get_main_queue(), apply);
+            }];
+        }
         for (NSNotificationName name in @[UISceneDidEnterBackgroundNotification, UISceneWillEnterForegroundNotification, UISceneDidActivateNotification]) {
             [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
                 id scene = note.object;
@@ -1121,7 +1131,6 @@ static InkRead captureHierarchy(UIView *source, BOOL settled) {
 }
 
 static void followStep(void);
-static NSTimer *sg_inkFollowTimer;
 
 static void finishCapture(UIView *source, BOOL settled, BOOL retry) {
     InkRead result = captureHierarchy(source, settled);

@@ -67,6 +67,7 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
     CAGradientLayer *_shine;
     NSString *_currentText, *_nextText, *_track;
     NSTimer *_timer;
+    BOOL _inactive;
     BOOL _worded;        // the line is drawn word by word, so its sweep is off
     NSInteger _wordedIndex;   // the word that string was built for, NSNotFound before any
 }
@@ -76,6 +77,18 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
     self.userInteractionEnabled = NO;
     self.accessibilityElementsHidden = YES;
     self.backgroundColor = UIColor.clearColor;
+    _inactive = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
+
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification,
+                                      UISceneDidEnterBackgroundNotification]) {
+        [center addObserver:self selector:@selector(appResigned:) name:name object:nil];
+    }
+    for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, UISceneWillEnterForegroundNotification,
+                                      UISceneDidActivateNotification]) {
+        [center addObserver:self selector:@selector(appBecameActive:) name:name object:nil];
+    }
+    [center addObserver:self selector:@selector(visibilityChanged) name:SGRPlayerVisibilityDidChangeNotification object:nil];
 
     _next = [UILabel new];
     _next.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
@@ -108,24 +121,64 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
     return self;
 }
 
-// The timer runs only while the view is in a window, in the common run-loop modes: a scroll or a gesture that
-// tracks the finger would otherwise stall it, and a backdrop that has left the screen has nothing to read for.
-- (void)didMoveToWindow {
-    [super didMoveToWindow];
-    if (self.window) {
+- (BOOL)isForegroundActive {
+    if (_inactive || !self.window || !SGRPlayerIsVisible()) return NO;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return NO;
+    UIWindowScene *scene = self.window.windowScene;
+    return !scene || scene.activationState == UISceneActivationStateForegroundActive;
+}
+
+- (void)visibilityChanged {
+    if ([self isForegroundActive]) {
         [self refresh];
         [self startTimer];
+        if (!_worded) [self startShine];
     } else {
         [self stopTimer];
+        [_shine removeAnimationForKey:@"shine"];
+    }
+}
+
+- (void)appResigned:(NSNotification *)note {
+    if (note.object && self.window && self.window.windowScene && note.object != self.window.windowScene &&
+        note.object != UIApplication.sharedApplication) return;
+    _inactive = YES;
+    [self stopTimer];
+    [_shine removeAnimationForKey:@"shine"];
+}
+
+- (void)appBecameActive:(NSNotification *)note {
+    if (note.object && self.window && self.window.windowScene && note.object != self.window.windowScene &&
+        note.object != UIApplication.sharedApplication) return;
+    _inactive = NO;
+    if ([self isForegroundActive]) {
+        [self refresh];
+        [self startTimer];
+        if (!_worded) [self startShine];
+    }
+}
+
+// The timer runs only while the view is in a foreground-active window, in the common run-loop modes: a scroll or a
+// gesture that tracks the finger would otherwise stall it, and a backgrounded or off-screen backdrop stops completely.
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if ([self isForegroundActive]) {
+        [self refresh];
+        [self startTimer];
+        if (!_worded) [self startShine];
+    } else {
+        [self stopTimer];
+        [_shine removeAnimationForKey:@"shine"];
     }
 }
 
 - (void)startTimer {
-    if (_timer) return;
+    if (_timer || ![self isForegroundActive]) return;
     __weak typeof(self) weakSelf = self;
     _timer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
         [weakSelf refresh];
     }];
+    _timer.tolerance = 0.025;
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
 }
 
@@ -135,6 +188,7 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
 }
 
 - (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [_timer invalidate];
 }
 
@@ -157,7 +211,7 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
 // The sweep, once per layer: added when the line's layer is first laid out, and left alone after that, since
 // the gradient keeps its own animation while only the label's text changes under it.
 - (void)startShine {
-    if ([_shine animationForKey:@"shine"]) return;
+    if (![self isForegroundActive] || [_shine animationForKey:@"shine"]) return;
     CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"locations"];
     sweep.fromValue = @[@(-0.6), @(-0.3), @(0)];
     sweep.toValue = @[@(1.0), @(1.3), @(1.6)];
@@ -193,6 +247,10 @@ static NSAttributedString *wordedLine(SGKaraokeLine *line, NSInteger current, UI
 }
 
 - (void)refresh {
+    if (![self isForegroundActive]) {
+        [self stopTimer];
+        return;
+    }
     BOOL open = SGRPlayerLyricsOpen();
     self.alpha = open ? 0 : 1;
     if (open) return;
@@ -279,7 +337,7 @@ __attribute__((constructor)) static void SGRLyricsBackdropWatch(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:SGKaraokeLinesKeptNotification
                                                     object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) {
-        [sg_lyricsView refresh];
+        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) [sg_lyricsView refresh];
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                     object:nil queue:nil

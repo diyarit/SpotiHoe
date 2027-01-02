@@ -165,16 +165,41 @@ static const NSInteger kLineUnread = NSIntegerMin;
 static const float kBehindLyricsRate = 30, kStillRate = 15;
 
 static NSUInteger sg_readers;
+static BOOL sg_spectrumSuspended;
 
-// The reader on while any eligible view follows a playing stream, including silence awaiting new sound.
+static void syncSpectrumReader(void) {
+    BOOL want = sg_readers > 0 && !sg_spectrumSuspended;
+    SGAudioSetOutputReader(want ? SGRSpectrumFeed : NULL);
+}
+
+static void ensureSpectrumLifecycle(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sg_spectrumSuspended = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationDidEnterBackgroundNotification]) {
+            [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                sg_spectrumSuspended = YES;
+                if (sg_readers > 0) syncSpectrumReader();
+            }];
+        }
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            sg_spectrumSuspended = NO;
+            if (sg_readers > 0) syncSpectrumReader();
+        }];
+    });
+}
+
+// The reader on while any eligible view follows a playing stream in the foreground, including silence awaiting new sound.
 void SGRNeedSpectrumReader(BOOL need) {
+    ensureSpectrumLifecycle();
     if (need) {
         if (sg_readers++ == 0) {
             SGRSpectrumPrepare();
-            SGAudioSetOutputReader(SGRSpectrumFeed);
+            syncSpectrumReader();
         }
     } else if (sg_readers && --sg_readers == 0) {
-        SGAudioSetOutputReader(NULL);
+        syncSpectrumReader();
     }
 }
 
