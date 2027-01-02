@@ -4,6 +4,8 @@
 #import "SGRField.h"
 #if SG_CLOVER
 #import "Redesigned/ShaderPort/SGRShaderPlayer.h"
+#import "Shared/ShaderPort/SGShaderPort.h"
+#import "SGRBackdropInk.h"
 #endif
 #import "SGRMotionBudget.h"
 #import "SGRFlow.h"
@@ -12,6 +14,17 @@
 #import "SGRPalette.h"
 #import "SGRAccent.h"
 #import "SGRTokens.h"
+
+#if SG_CLOVER
+@interface SGRShaderInkLayer : CALayer <SGRInkSurface>
+@property (nonatomic, weak) UIView *host;
+@end
+@implementation SGRShaderInkLayer
+- (BOOL)sgr_readInkInRect:(CGRect)rect completion:(void (^)(const uint8_t *pixels))completion {
+    return SGShaderPortReadInk(self.host, rect, kInkColumns, kInkRows, completion);
+}
+@end
+#endif
 
 NSNotificationName const SGRFieldColorDidChangeNotification = @"spotihoe.redesign.fieldColorDidChange";
 NSNotificationName const SGRFieldPaletteDidChangeNotification = @"spotihoe.redesign.fieldPaletteDidChange";
@@ -311,6 +324,9 @@ UIColor *SGRFieldShownColor(UIColor *color) {
     NSString *_identity;
     NSUInteger _generation;
     BOOL _read, _clipCovered;
+#if SG_CLOVER
+    SGRShaderInkLayer *_shaderInk;
+#endif
 }
 
 static _Atomic BOOL sg_fieldAppResigned;
@@ -600,7 +616,36 @@ BOOL SGRArtworkSceneCanPrepare(UIWindow *window) {
     return _flow.moving || _fluidLayer.artworkMoving;
 }
 
+- (BOOL)shaderInkActive {
+#if SG_CLOVER
+    UIView *shader = SGShaderPortInkView(self);
+    return shader && !shader.hidden && shader.alpha > 0.01;
+#else
+    return NO;
+#endif
+}
+
+#if SG_CLOVER
+- (CALayer<SGRInkSurface> *)shaderInkSurface {
+    if (!_shaderInk) {
+        _shaderInk = [SGRShaderInkLayer layer];
+        _shaderInk.host = self;
+        _shaderInk.hidden = YES;
+        [self.layer addSublayer:_shaderInk];
+    }
+    _shaderInk.frame = self.bounds;
+    return _shaderInk;
+}
+#endif
+
 - (CALayer<SGRInkSurface> *)sgr_inkSurface {
+#if SG_CLOVER
+    if (self.shaderInkActive) return [self shaderInkSurface];
+    if (_shaderInk) {
+        [_shaderInk removeFromSuperlayer];
+        _shaderInk = nil;
+    }
+#endif
     CALayer *surface = _flows ? _flow : _fluid ? _fluidLayer : nil;
     if (!surface || surface.superlayer != self.layer || self.covered || surface.hidden || surface.opacity != 1 ||
         surface.animationKeys.count || !_black.hidden || !_backdrop.hidden) return nil;

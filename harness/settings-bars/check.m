@@ -220,6 +220,17 @@ static void runChecks(void) {
         // A table in no window insets nothing.
         [next removeFromSuperview];
         EXPECT_INSET(next, 0, "no window");
+
+        // iPad: a full-height sidebar is not bottom chrome. Only the player bar at the bottom insets the page.
+        CountingWindow *pad = [[CountingWindow alloc] initWithFrame:CGRectMake(0, 0, 820, 1180)];
+        UIView *padHost = [[UIView alloc] initWithFrame:pad.bounds];
+        [pad addSubview:padHost];
+        UITableView *padTable = [[UITableView alloc] initWithFrame:pad.bounds];
+        [pad addSubview:padTable];
+        addBar(padHost, kTabBar, CGRectMake(0, 0, 88, 1180));
+        EXPECT_INSET(padTable, 0, "iPad sidebar");
+        addBar(padHost, kNowPlaying, CGRectMake(88, 1080, 732, 70));
+        EXPECT_INSET(padTable, 100, "iPad bottom player");
         if (classScans || nameLookups || countQueries)
             HARNESS_FAIL(@"objc_copyClassList: %lu, class_getName: %lu, objc_getClassList: %lu (expected zero)",
                          (unsigned long)classScans, (unsigned long)nameLookups, (unsigned long)countQueries);

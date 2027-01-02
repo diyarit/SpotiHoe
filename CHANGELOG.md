@@ -1,3 +1,12 @@
+## [1.0.79] - 2027-01-02
+
+### Fixes
+
+- **Clover contrast** (`Shared/ShaderPort/SGShaderPortEngine.m`, `Redesigned/Kit/SGRField.m`, `Redesigned/Kit/SGRRestyle.m`, `Redesigned/Player/PlayerField.x`, `Redesigned/ShaderPort/SGRShaderPlayer.m`, `Redesigned/Player/PlayerTitle.x`, `Redesigned/Player/PlayerControls.x`): player ink reads the shader frame, including while the field is covered, and light shader fields such as brat draw the title, transport, bars and small text in dark ink so white chrome no longer disappears.
+- **Settings switches** (`Settings/SGModPage.m`): tapping a switch row turns the feature on or off, the way Settings does.
+- **Bottom clearance** (`Settings/SGPageStyle.m`, `Redesigned/Kit/SGRBarClearance.x`): iPad sidebars and top bars are not counted as bottom chrome, so settings and page lists can scroll clear of the mini player.
+- **Player settings on a narrow phone** (`Redesigned/Player/PlayerSettings.m`): the five background names use a smaller segment type on an SE-width card, and the clip preview control reads Preview without a clip.
+
 ## [1.0.78] - 2027-01-01
 
 ### Fixes & Performance

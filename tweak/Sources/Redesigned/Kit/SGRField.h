@@ -63,6 +63,8 @@ extern NSNotificationName const SGRFieldPaletteDidChangeNotification;
 @property (nonatomic) BOOL covered;
 // Black and Photo have their own opaque view. A clip going away cannot uncover it.
 @property (nonatomic) BOOL backdropCovered;
+// A Clover shader is painting this field, so ink reads the shader frame even while a clip covers the artwork.
+- (BOOL)shaderInkActive;
 // The player can leave the screen while its background view is still in a window.
 @property (nonatomic) BOOL offscreen;
 // The backdrop's height in points from the top of the bounds; 0 is the window's height.

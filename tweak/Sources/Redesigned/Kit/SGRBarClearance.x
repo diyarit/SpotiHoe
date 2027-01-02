@@ -27,7 +27,8 @@ static CGFloat barsCovered(UIWindow *window) {
     SGRNowPlayingCardSource(&glass);
     if (viewShown(glass, window) && glass.bounds.size.height > 1) {
         CGRect card = [window convertRect:glass.bounds fromView:glass];
-        if (CGRectGetMinY(card) < CGRectGetMaxY(window.bounds) && CGRectGetMaxY(card) > 0)
+        if (CGRectGetMinY(card) >= CGRectGetMaxY(window.bounds) * 0.5 &&
+            CGRectGetMinY(card) < CGRectGetMaxY(window.bounds) && CGRectGetMaxY(card) > 0)
             covered = MAX(covered, CGRectGetMaxY(window.bounds) - CGRectGetMinY(card));
     }
     CFTimeInterval now = CFAbsoluteTimeGetCurrent();
@@ -41,7 +42,10 @@ static CGFloat barsCovered(UIWindow *window) {
             BOOL tab = tabClass && [view isKindOfClass:tabClass];
             BOOL playing = [view.accessibilityIdentifier isEqualToString:@"SPTNowPlayingBar"];
             if ((!tab && !playing) || view.bounds.size.height < 8 || !viewShown(view, window)) return;
-            barTop = MIN(barTop, CGRectGetMinY([window convertRect:view.bounds fromView:view]));
+            CGFloat top = CGRectGetMinY([window convertRect:view.bounds fromView:view]);
+            // Sidebars and top bars start in the upper half; only bottom chrome clears the last rows.
+            if (top < CGRectGetMaxY(window.bounds) * 0.5) return;
+            barTop = MIN(barTop, top);
         });
         walked = CGRectGetMaxY(window.bounds) - barTop;
         sg_walkWindow = window;

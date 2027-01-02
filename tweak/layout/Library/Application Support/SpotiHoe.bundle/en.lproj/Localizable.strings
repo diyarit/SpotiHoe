@@ -3455,7 +3455,7 @@
 "settings.player.play_next_menu.title" = "Play next in the context menu";
 "settings.player.player_screen.header" = "Player screen";
 "settings.player.preview.a11y" = "Player preview";
-"settings.player.preview.demo" = "Without a clip";
+"settings.player.preview.demo" = "Preview without a clip";
 "settings.player.preview.demo.a11y" = "Preview without a clip";
 "settings.player.preview.demo_value.format" = "%@, without a clip: %@";
 "settings.player.queue.autoplay" = "Autoplay";

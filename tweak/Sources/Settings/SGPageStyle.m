@@ -264,7 +264,11 @@ static CGFloat barsHeight(UITableView *table) {
     CGFloat top = window.bounds.size.height;
     for (UIView *v in barsIn(window, table)) {
         if (v.hidden || v.alpha == 0 || v.bounds.size.height == 0) continue;
-        top = MIN(top, SGFrameIn(v, window).origin.y);
+        CGRect frame = SGFrameIn(v, window);
+        // A sidebar or a top tab bar is not the floating bottom chrome. Counting it would inset the
+        // page by nearly the whole window on iPad.
+        if (CGRectGetMinY(frame) < window.bounds.size.height * 0.5) continue;
+        top = MIN(top, frame.origin.y);
     }
     return window.bounds.size.height - top;
 }

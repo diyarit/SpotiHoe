@@ -348,7 +348,7 @@ static void setShownFont(UILabel *self, SEL _cmd, UIFont *font) {
 static const CGFloat kArtistInk = 0.48, kArtistInkLight = 0.9;
 static void setShownColor(UILabel *self, SEL _cmd, UIColor *color) {
     BOOL title = isTitle(self), contrast = UIAccessibilityDarkerSystemColorsEnabled(), plusL = YES;
-    UIColor *ink = title ? color : (contrast ? SGRSecondary() : SGRInkFor(self, kArtistInk, kArtistInkLight, &plusL));
+    UIColor *ink = title ? SGRChromeInk(self, color) : (contrast ? SGRSecondary() : SGRInkFor(self, kArtistInk, kArtistInkLight, &plusL));
     ((void (*)(id, SEL, UIColor *))spotifys(self, _cmd))(self, _cmd, ink);
     if (!title) {
         NSString *filter = contrast || !plusL ? nil : @"plusL";
@@ -427,11 +427,10 @@ static void adopt(UILabel *label, BOOL title) {
     [label setText:objc_getAssociatedObject(label, &kOriginalKey)];
     [label setFont:label.font];
     [label setTextColor:label.textColor];
-    // The artist's ink follows how light the backdrop is: taken again at each new reading.
-    if (!title) {
-        __weak UILabel *weak = label;
-        SGRBackdropInkObserve(label, ^{ [weak setTextColor:weak.textColor]; });
-    }
+    // The title and the artist follow how light the backdrop is: taken again at each new reading.
+    // A light Clover field turns both dark; otherwise the title keeps the color Spotify painted.
+    __weak UILabel *weak = label;
+    SGRBackdropInkObserve(label, ^{ [weak setTextColor:weak.textColor]; });
 }
 
 static void refresh(void) {
@@ -649,7 +648,8 @@ static void syncAuxViewsIn(UIStackView *row) {
             [sg_videoButton setImage:img forState:UIControlStateNormal];
             [sg_videoButton setImage:img forState:UIControlStateHighlighted];
         }
-        if (![sg_videoButton.tintColor isEqual:SGRPrimary()]) sg_videoButton.tintColor = SGRPrimary();
+        UIColor *videoInk = SGRChromeInk(sg_videoButton, SGRPrimary());
+        if (![sg_videoButton.tintColor isEqual:videoInk]) sg_videoButton.tintColor = videoInk;
         NSString *label = sg_videoSwitchControl.accessibilityLabel;
         if (!label.length) {
             label = sg_videoActive

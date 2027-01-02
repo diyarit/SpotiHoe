@@ -102,6 +102,12 @@ NSString *SGShaderPortPickName(SGShaderPortSpot spot);
 void SGShaderPortAttach(UIView *host, SGShaderPortSpot spot, BOOL onTop);
 void SGShaderPortPrepare(SGShaderPortSpot spot, SGPortShader *shader);
 BOOL SGShaderPortReplacesCover(UIView *host);
+// The shader view on `host` while it is drawing, otherwise nil. Ink reads the shader's own frame.
+UIView *SGShaderPortInkView(UIView *host);
+// `rect` is in `host` coordinates. On YES, completes on main with top-down sRGB RGBA8 of
+// `columns` by `rows` cells, valid during the call, or NULL on failure.
+BOOL SGShaderPortReadInk(UIView *host, CGRect rect, NSUInteger columns, NSUInteger rows,
+                         void (^completion)(const uint8_t *pixels));
 SGShaderPortFeed *SGShaderPortCurrentFeed(void);
 // Called on main. A clip is rendered only in the foreground, then reused by MediaPlayer.
 void SGShaderPortLockClip(SGPortShader *shader, SGShaderPortFeed *feed, void (^done)(NSURL *file));

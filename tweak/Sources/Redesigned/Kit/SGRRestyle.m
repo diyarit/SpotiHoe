@@ -1237,7 +1237,11 @@ static void inkTick(void) {
     UIScreen *screen = sg_inkSource.window.screen ?: UIScreen.mainScreen;
     if (screen.maximumFramesPerSecond <= 60 && (sg_inkTicks % 2)) return;
     if ([sg_inkSource respondsToSelector:@selector(covered)] &&
-        ((BOOL (*)(id, SEL))objc_msgSend)(sg_inkSource, @selector(covered))) return;
+        ((BOOL (*)(id, SEL))objc_msgSend)(sg_inkSource, @selector(covered))) {
+        BOOL shader = [sg_inkSource respondsToSelector:@selector(shaderInkActive)] &&
+            ((BOOL (*)(id, SEL))objc_msgSend)(sg_inkSource, @selector(shaderInkActive));
+        if (!shader) return;
+    }
     if (sg_inkFollowTimer) return;
     readField(sg_inkSource, NO);
 }
@@ -1370,6 +1374,28 @@ BOOL SGRInkIsolated(UIView *view) {
 
 static void noteInkView(UIView *view);
 
+// White chrome on a near-white shader has nowhere to go. Dark ink is only for that field: ordinary covers keep the
+// Music app's white-added look, including over a light gray.
+static BOOL shaderBackdropLight(UIView *view) {
+    UIView *source = sg_inkSource;
+    if (!source || ![source respondsToSelector:@selector(shaderInkActive)]) return NO;
+    if (!((BOOL (*)(id, SEL))objc_msgSend)(source, @selector(shaderInkActive))) return NO;
+    CGFloat light = SGRBackdropLightnessBehind(view);
+    return light >= 0.72;
+}
+
+static UIColor *shaderDarkInk(CGFloat alpha) {
+    return [UIColor colorWithWhite:0 alpha:MIN(1, MAX(alpha, 0.86))];
+}
+
+UIColor *SGRChromeInk(UIView *view, UIColor *fallback) {
+    noteInkView(view);
+    if (!shaderBackdropLight(view)) return fallback;
+    CGFloat alpha = 1;
+    if (fallback) alpha = CGColorGetAlpha(fallback.CGColor);
+    return shaderDarkInk(alpha);
+}
+
 UIColor *SGRInkFor(UIView *view, CGFloat alpha, CGFloat lightAlpha, BOOL *plusL) {
     // The Music app adds a fixed amount of white to whatever is behind, so over a light backdrop its text goes to white.
     // In Spotify's player plusL does not reach the backdrop, although the ink tree log on 9.2.0 shows no mask, filter or
@@ -1384,6 +1410,7 @@ UIColor *SGRInkFor(UIView *view, CGFloat alpha, CGFloat lightAlpha, BOOL *plusL)
     // In color (SGRBackdropInk.h): over Coldplay's blue sky plain white went gray where the Music app's ink stays sky
     // blue; over black or a gray the color worked out is white at the alpha above.
     if (plusL) *plusL = NO;
+    if (shaderBackdropLight(view)) return shaderDarkInk(alpha);
     CGFloat rgb[3];
     if (!SGRBackdropColorBehind(view, rgb)) return [UIColor colorWithWhite:1 alpha:alpha];
     CGFloat ink[3], a = alpha;
@@ -1402,6 +1429,7 @@ CGFloat SGRInkPlainAlpha(UIView *view, CGFloat floorAlpha, CGFloat add) {
 
 UIColor *SGRInkPlainColor(UIView *view, CGFloat floorAlpha, CGFloat add) {
     noteInkView(view);
+    if (shaderBackdropLight(view)) return shaderDarkInk(floorAlpha);
     CGFloat rgb[3];
     if (UIAccessibilityDarkerSystemColorsEnabled() || !SGRBackdropColorBehind(view, rgb)) return [UIColor colorWithWhite:1 alpha:floorAlpha];
     CGFloat ink[3], a = floorAlpha;

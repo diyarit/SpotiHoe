@@ -53,8 +53,10 @@ void SGRInkSolve(const CGFloat backdrop[3], CGFloat add, CGFloat floorAlpha, CGF
 BOOL SGRInkIsolated(UIView *view);
 // The ink for `view`: the plain color that lands where `alpha` of white added to the backdrop behind it would
 // (SGRInkSolve, no floor), white of `alpha` with no reading. `lightAlpha` is not used. `plusL` is set to NO: the color
-// is the plain one.
+// is the plain one. On a light Clover field the same views go dark, because white added to white disappears.
 UIColor *SGRInkFor(UIView *view, CGFloat alpha, CGFloat lightAlpha, BOOL *plusL);
+// Black at a readable alpha when a Clover shader is the backdrop and the reading behind `view` is light; otherwise `fallback`.
+UIColor *SGRChromeInk(UIView *view, UIColor *fallback);
 // For things drawn as plain translucent white that the Music app draws as white ADDED to the backdrop (its bars, its
 // glyphs): the plain alpha that lands on the same value as `add` of white added over the measured backdrop,
 // add / (1 - light), never under `floorAlpha` (the alpha that is the same thing over a dark backdrop), in steps of

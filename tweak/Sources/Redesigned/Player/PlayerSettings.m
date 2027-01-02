@@ -577,7 +577,7 @@ static CGRect mixRect(CGRect a, CGRect b, CGFloat t) {
 
 - (void)updateDemoButton {
     BOOL on = _demo;
-    NSString *text = SGL(@"settings.player.preview.demo", @"Without a clip");
+    NSString *text = SGL(@"settings.player.preview.demo", @"Preview without a clip");
     BOOL measure = CGSizeEqualToSize(_demoSize, CGSizeZero) || ![_demoText isEqualToString:text];
     _demoText = text;
     UIButtonConfiguration *look = on ? [UIButtonConfiguration filledButtonConfiguration] : [UIButtonConfiguration grayButtonConfiguration];
@@ -996,6 +996,11 @@ SGModSection *SGRPlayerButtonsSection(void) {
     _headerExtra = extra;
     _headerCategory = category;
     _note.font = SGSubtitleFont();
+    // Five names stay on one row on an SE-width card; larger phones keep the default segment type.
+    CGFloat segmentSize = cardWidth < 360 ? 11 : 13;
+    UIFont *segmentFont = [UIFont systemFontOfSize:segmentSize weight:UIFontWeightSemibold];
+    [self.backgrounds setTitleTextAttributes:@{NSFontAttributeName: segmentFont} forState:UIControlStateNormal];
+    [self.backgrounds setTitleTextAttributes:@{NSFontAttributeName: segmentFont} forState:UIControlStateSelected];
     CGFloat controlHeight = MAX(32, ceil([self.backgrounds sizeThatFits:CGSizeMake(cardWidth, CGFLOAT_MAX)].height));
     self.backgrounds.frame = CGRectMake(inset, _expanded - _compact + 4, cardWidth, controlHeight);
     CGFloat noteWidth = cardWidth - 2 * 4, noteRoom = 0;

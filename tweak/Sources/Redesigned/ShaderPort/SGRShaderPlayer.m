@@ -170,6 +170,10 @@ void SGRShaderFieldLayout(UIView *field) {
     SGPortShader *pick = SGShaderPortOn() && lyrics ? SGShaderPortPick(SGShaderPortSpotLyrics) : nil;
     SGShaderPortAttach(field, pick && !pick.linePass ? SGShaderPortSpotLyrics : SGShaderPortSpotPlayer, YES);
     if (SGShaderPortReplacesCover(field)) SGPortCoverChanged(field);
+    if (field == SGRPlayerField() && SGRPlayerIsVisible() && SGShaderPortInkView(field)) {
+        SGRBackdropInkSetSource(field, YES);
+        SGRBackdropInkFollow(0);
+    }
 }
 
 void SGRShaderLandscape(UIView *field, UIView *cover, BOOL bare) {

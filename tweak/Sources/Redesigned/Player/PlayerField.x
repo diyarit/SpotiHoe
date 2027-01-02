@@ -86,8 +86,9 @@ static void updateFieldVisibility(BOOL visible) {
     BOOL sampling = visible && !sg_field.offscreen && sg_appeared && !sg_resigned && !sg_inkHidden &&
         !fieldSceneBackgrounded(sg_field.window) &&
         UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
-    SGRBackdropInkSetSource(sampling ? sg_field : nil, sampling && !sg_field.backdropCovered &&
-        (sg_field.artworkMoving || SGRPlayerMotionMoving() || SGRPlayerVisualiserMoving()));
+    BOOL shaderInk = sg_field.shaderInkActive;
+    SGRBackdropInkSetSource(sampling ? sg_field : nil, sampling && (shaderInk || (!sg_field.backdropCovered &&
+        (sg_field.artworkMoving || SGRPlayerMotionMoving() || SGRPlayerVisualiserMoving()))));
 }
 
 void SGRPlayerInkHidden(BOOL hidden) {

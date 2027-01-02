@@ -1239,7 +1239,23 @@ static void SGUnclipCustomCell(UITableViewCell *cell) {
         return;
     }
     // A switch is seen when it is flipped and a menu when it is picked from, not when their row is touched.
-    if (!row.key && !row.readSwitch && !row.menu && markSeen(row.markedNewAs)) dropNew([table cellForRowAtIndexPath:path], row);
+    // The row itself still flips the switch, the way Settings does, so a tap on the title turns the feature on or off.
+    if (row.key || row.readSwitch) {
+        [table deselectRowAtIndexPath:path animated:NO];
+        UIView *accessory = [table cellForRowAtIndexPath:path].accessoryView;
+        UIControl *toggle = nil;
+        if ([accessory isKindOfClass:UISwitch.class] || [accessory isKindOfClass:SGGlowSwitch.class]) toggle = (UIControl *)accessory;
+        else for (UIView *sub in accessory.subviews) {
+            if ([sub isKindOfClass:UISwitch.class] || [sub isKindOfClass:SGGlowSwitch.class]) { toggle = (UIControl *)sub; break; }
+        }
+        if (!toggle || !toggle.enabled) return;
+        BOOL on = ![(UISwitch *)toggle isOn];
+        if ([toggle isKindOfClass:SGGlowSwitch.class]) [(SGGlowSwitch *)toggle setOn:on animated:YES];
+        else [(UISwitch *)toggle setOn:on animated:YES];
+        [self toggled:toggle];
+        return;
+    }
+    if (!row.menu && markSeen(row.markedNewAs)) dropNew([table cellForRowAtIndexPath:path], row);
     if (row.page) SGShowPage(self,row.page());
     if (!row.action) return;
     row.action();

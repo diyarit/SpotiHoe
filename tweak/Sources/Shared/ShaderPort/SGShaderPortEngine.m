@@ -48,6 +48,8 @@ static SGPortPreparation *prepared[SGShaderPortSpotLockScreen + 1];
 - (void)updateMotion;
 - (void)requestFrame;
 - (void)step:(CADisplayLink *)link;
+- (BOOL)readInkInHostRect:(CGRect)rect columns:(NSUInteger)columns rows:(NSUInteger)rows
+               completion:(void (^)(const uint8_t *pixels))completion;
 @end
 
 static char kViewKey, kSpotKey, kTopKey;
@@ -187,6 +189,11 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
     NSArray<SGKaraokeLine *> *_lyricSource;
     NSInteger _lyricFocus;
     CFTimeInterval _askLyricsAt;
+    id<MTLTexture> _inkTexture;
+    NSMutableData *_inkFrame;
+    CGSize _inkPixels;
+    CFTimeInterval _inkAt;
+    NSMutableArray *_inkWaiters;
 }
 
 + (Class)layerClass { return CAMetalLayer.class; }
@@ -248,7 +255,8 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
     CAMetalLayer *metal = (CAMetalLayer *)self.layer;
     metal.device = renderer.device;
     metal.pixelFormat = MTLPixelFormatBGRA8Unorm;
-    metal.framebufferOnly = !renderer.feedback;
+    // Ink reads the last frame, so the drawable stays readable after it is drawn.
+    metal.framebufferOnly = NO;
     metal.maximumDrawableCount = 2;
     metal.opaque = NO;
     _started = CACurrentMediaTime();
@@ -356,6 +364,9 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
 }
 
 - (void)stop {
+    [self finishInkWaiters:NULL];
+    _inkFrame = nil;
+    _inkTexture = nil;
     [self freeze];
     _waitingForPermit = NO;
     SGPortOwnField(self, nil);
@@ -484,7 +495,7 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
         _backdrop = [CAMetalLayer layer];
         _backdrop.device = _renderer.device;
         _backdrop.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        _backdrop.framebufferOnly = !_renderer.feedback;
+        _backdrop.framebufferOnly = NO;
         _backdrop.maximumDrawableCount = 2;
         _backdrop.opaque = NO;
     }
@@ -779,10 +790,119 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
             }
         });
     }];
+    [self copyInkFrom:drawable.texture command:command];
     if (background) [command presentDrawable:background];
     [command presentDrawable:drawable];
     _newTaps = 0;
     [command commit];
+}
+
+- (void)finishInkWaiters:(const uint8_t *)pixels {
+    NSArray *waiters = [_inkWaiters copy];
+    [_inkWaiters removeAllObjects];
+    for (NSArray *waiter in waiters) {
+        CGRect rect = [waiter[0] CGRectValue];
+        NSUInteger columns = [waiter[1] unsignedIntegerValue];
+        NSUInteger rows = [waiter[2] unsignedIntegerValue];
+        void (^completion)(const uint8_t *) = waiter[3];
+        NSData *crop = [self inkPixelsInRect:rect columns:columns rows:rows fromFrame:pixels];
+        completion(crop.bytes);
+    }
+}
+
+// Sample the cached full-view frame into the requested crop. The cache is the shader view itself,
+// which can be taller than the artwork field it covers.
+- (NSData *)inkPixelsInRect:(CGRect)rect columns:(NSUInteger)columns rows:(NSUInteger)rows fromFrame:(const uint8_t *)frame {
+    if (!frame || columns < 1 || rows < 1 || CGRectIsEmpty(self.bounds) || CGRectIsEmpty(rect)) return nil;
+    NSMutableData *out = [NSMutableData dataWithLength:columns * rows * 4];
+    uint8_t *dst = out.mutableBytes;
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    for (NSUInteger row = 0; row < rows; row++) {
+        CGFloat y = (CGRectGetMinY(rect) + (row + 0.5) * rect.size.height / rows) / height;
+        NSUInteger sy = MIN((NSUInteger)47, (NSUInteger)(MIN(MAX(y, 0), 0.999) * 48));
+        for (NSUInteger col = 0; col < columns; col++) {
+            CGFloat x = (CGRectGetMinX(rect) + (col + 0.5) * rect.size.width / columns) / width;
+            NSUInteger sx = MIN((NSUInteger)15, (NSUInteger)(MIN(MAX(x, 0), 0.999) * 16));
+            memcpy(dst + (row * columns + col) * 4, frame + (sy * 16 + sx) * 4, 4);
+        }
+    }
+    return out;
+}
+
+- (void)storeInkFrame:(id<MTLTexture>)texture {
+    NSUInteger width = texture.width, height = texture.height;
+    if (width < 1 || height < 1) return;
+    NSMutableData *raw = [NSMutableData dataWithLength:width * height * 4];
+    [texture getBytes:raw.mutableBytes bytesPerRow:width * 4 fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+    const uint8_t *src = raw.bytes;
+    NSMutableData *grid = [NSMutableData dataWithLength:16 * 48 * 4];
+    uint8_t *dst = grid.mutableBytes;
+    for (NSUInteger row = 0; row < 48; row++) {
+        NSUInteger y = MIN(height - 1, (row * height + height / 2) / 48);
+        for (NSUInteger col = 0; col < 16; col++) {
+            NSUInteger x = MIN(width - 1, (col * width + width / 2) / 16);
+            const uint8_t *p = src + (y * width + x) * 4;
+            uint8_t *o = dst + (row * 16 + col) * 4;
+            o[0] = p[2]; o[1] = p[1]; o[2] = p[0]; o[3] = 255;
+        }
+    }
+    _inkFrame = grid;
+    _inkPixels = CGSizeMake(width, height);
+    _inkAt = CACurrentMediaTime();
+}
+
+- (void)copyInkFrom:(id<MTLTexture>)source command:(id<MTLCommandBuffer>)command {
+    if (!source || !command || !_renderer.device) return;
+    BOOL stale = !_inkFrame || CACurrentMediaTime() - _inkAt > 0.2;
+    if (!_inkWaiters.count && !stale) return;
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+        width:source.width height:source.height mipmapped:NO];
+    descriptor.usage = MTLTextureUsageShaderRead;
+    descriptor.storageMode = MTLStorageModeShared;
+    if (!_inkTexture || _inkTexture.width != source.width || _inkTexture.height != source.height)
+        _inkTexture = [_renderer.device newTextureWithDescriptor:descriptor];
+    if (!_inkTexture) return;
+    id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
+    if (!blit) {
+        [self finishInkWaiters:NULL];
+        return;
+    }
+    [blit copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:MTLSizeMake(source.width, source.height, 1)
+                toTexture:_inkTexture destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+    id<MTLTexture> held = _inkTexture;
+    __weak SGShaderPortView *weak = self;
+    [command addCompletedHandler:^(id<MTLCommandBuffer> result) {
+        BOOL completed = result.status == MTLCommandBufferStatusCompleted;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SGShaderPortView *view = weak;
+            if (!view) return;
+            if (!completed) {
+                [view finishInkWaiters:NULL];
+                return;
+            }
+            [view storeInkFrame:held];
+            [view finishInkWaiters:view->_inkFrame.bytes];
+        });
+    }];
+}
+
+- (BOOL)readInkInHostRect:(CGRect)rect columns:(NSUInteger)columns rows:(NSUInteger)rows
+               completion:(void (^)(const uint8_t *pixels))completion {
+    if (!completion || !_renderer || columns < 1 || rows < 1) return NO;
+    CGRect local = rect;
+    if (self.superview) local = [self convertRect:rect fromView:self.superview];
+    if (_inkFrame && CACurrentMediaTime() - _inkAt < 0.35) {
+        NSData *pixels = [self inkPixelsInRect:local columns:columns rows:rows fromFrame:_inkFrame.bytes];
+        if (!pixels) return NO;
+        completion(pixels.bytes);
+        return YES;
+    }
+    if (!_inkWaiters) _inkWaiters = [NSMutableArray array];
+    [_inkWaiters addObject:@[[NSValue valueWithCGRect:local], @(columns), @(rows), [completion copy]]];
+    [self requestFrame];
+    return YES;
 }
 
 - (void)dealloc {
@@ -800,6 +920,19 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
 BOOL SGShaderPortReplacesCover(UIView *host) {
     SGShaderPortView *view = objc_getAssociatedObject(host, &kViewKey);
     return view.replacesCover;
+}
+
+UIView *SGShaderPortInkView(UIView *host) {
+    SGShaderPortView *view = objc_getAssociatedObject(host, &kViewKey);
+    if (!view || view.hidden || view.shader.problem || !view.shader.drawsBackground || !view.window) return nil;
+    return view;
+}
+
+BOOL SGShaderPortReadInk(UIView *host, CGRect rect, NSUInteger columns, NSUInteger rows,
+                         void (^completion)(const uint8_t *pixels)) {
+    SGShaderPortView *view = (SGShaderPortView *)SGShaderPortInkView(host);
+    if (!view) return NO;
+    return [view readInkInHostRect:rect columns:columns rows:rows completion:completion];
 }
 
 void SGPortLyricsChanged(UIView *host) {

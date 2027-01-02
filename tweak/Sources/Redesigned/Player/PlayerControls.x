@@ -73,7 +73,14 @@ SGRGlyphView *SGRPlayerGlyphFor(UIView *owner, const void *key, NSString *symbol
     if (!glyph) {
         glyph = [[SGRGlyphView alloc] initWithSymbol:symbol pointSize:size weight:UIImageSymbolWeightRegular];
         objc_setAssociatedObject(owner, key, glyph, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak SGRGlyphView *weak = glyph;
+        SGRBackdropInkObserve(glyph, ^{
+            UIColor *ink = SGRChromeInk(weak, SGRPrimary());
+            if (weak && ![weak.tintColor isEqual:ink]) weak.tintColor = ink;
+        });
     }
+    UIColor *ink = SGRChromeInk(glyph, SGRPrimary());
+    if (![glyph.tintColor isEqual:ink]) glyph.tintColor = ink;
     return glyph;
 }
 
