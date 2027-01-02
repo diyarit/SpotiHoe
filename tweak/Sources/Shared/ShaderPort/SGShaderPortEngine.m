@@ -136,15 +136,23 @@ static BOOL cloverThermalStop(void) {
 }
 
 static float cloverTargetFPS(SGPortShader *shader, float maxScreenFPS) {
-    float cap = fminf(fminf(maxScreenFPS > 0 ? maxScreenFPS : 60.f, 60.f), shader.fps ?: 60.f);
-    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) cap = fminf(cap, 30.f);
+    float screenCap = fminf(maxScreenFPS > 0 ? maxScreenFPS : 60.f, 60.f);
+    float ambientCap = shader.linePass ? screenCap : fminf(screenCap, 30.f);
+    float cap = fminf(ambientCap, shader.fps ?: ambientCap);
+    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) {
+        cap = fminf(cap, shader.linePass ? 30.f : 20.f);
+    }
     return fmaxf(1.f, cap);
 }
 
 static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
     CGFloat shaderScale = shader.scale ?: 1;
-    if (shader.linePass) return screenScale * shaderScale;
-    CGFloat maxScale = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair ? 1.5 : 2.0;
+    BOOL warm = NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair;
+    if (shader.linePass) {
+        CGFloat lineCap = warm ? 1.5 : 2.0;
+        return fminf((float)(screenScale * shaderScale), (float)lineCap);
+    }
+    CGFloat maxScale = warm ? 1.0 : 1.5;
     return fminf((float)(screenScale * shaderScale), (float)maxScale);
 }
 
@@ -241,13 +249,14 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
     metal.device = renderer.device;
     metal.pixelFormat = MTLPixelFormatBGRA8Unorm;
     metal.framebufferOnly = !renderer.feedback;
+    metal.maximumDrawableCount = 2;
     metal.opaque = NO;
     _started = CACurrentMediaTime();
     _frozenAt = 0;
     NSArray *uses = _shader.manifest[@"uses"];
     if ([uses isKindOfClass:NSArray.class] && [uses containsObject:@"tilt"]) {
         _tilt = [CMMotionManager new];
-        _tilt.deviceMotionUpdateInterval = 1./60;
+        _tilt.deviceMotionUpdateInterval = 1./30;
     }
     [self setNeedsLayout];
     [self requestFrame];
@@ -476,6 +485,7 @@ static CGFloat cloverEffectiveScale(SGPortShader *shader, CGFloat screenScale) {
         _backdrop.device = _renderer.device;
         _backdrop.pixelFormat = MTLPixelFormatBGRA8Unorm;
         _backdrop.framebufferOnly = !_renderer.feedback;
+        _backdrop.maximumDrawableCount = 2;
         _backdrop.opaque = NO;
     }
     CGRect full = [canvas convertRect:self.window.bounds fromView:self.window];

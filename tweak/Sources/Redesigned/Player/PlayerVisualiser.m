@@ -978,11 +978,9 @@ static UIColor *lit(UIColor *color, CGFloat luminance, CGFloat saturationFloor) 
             [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             _last = 0;
         }
-        // The link asks for the rate the view draws at, so a calmer one lets a ProMotion screen come down. Its
-        // maximum stays the screen's: the player's transitions and the lyrics' own link may run the screen faster,
-        // and tick: skips the extra ticks.
+        // Keep the display link's ceiling at the target rate so ProMotion stays calm and doesn't wake at 120 Hz.
         float rate = [self drawRate];
-        _link.preferredFrameRateRange = CAFrameRateRangeMake(rate, (float)self.window.screen.maximumFramesPerSecond, rate);
+        _link.preferredFrameRateRange = CAFrameRateRangeMake(fminf(rate, 15.f), rate, rate);
     } else if (_link) {
         [_link invalidate];
         _link = nil;
@@ -993,13 +991,11 @@ static UIColor *lit(UIColor *color, CGFloat luminance, CGFloat saturationFloor) 
 
 - (BOOL)inkMoving { return _link != nil; }
 
-// How many times a second the hills draw: calmer behind the lyrics, whose own link runs at the display's rate,
-// and calmest with Reduce Motion. Bars and Halo may use ProMotion, a target ceiling rather than a measured
-// throughput claim.
+// How many times a second the hills draw: capped at 60 Hz (30 Hz behind lyrics or when warm) to keep CPU/GPU cool.
 - (float)drawRate {
     if (SGRReduceMotion()) return kStillRate;
-    if (_lyricsBlur.effect) return kBehindLyricsRate;
-    return (_style == SGRBars || _style == SGRHalo) && self.window.screen.maximumFramesPerSecond >= 120 ? 120 : 60;
+    if (_lyricsBlur.effect || NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) return kBehindLyricsRate;
+    return 60;
 }
 
 static float ease(float value, float target, double dt, double up, double down) {

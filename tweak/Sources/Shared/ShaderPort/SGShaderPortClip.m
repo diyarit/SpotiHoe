@@ -7,7 +7,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import "Core/SGFileHash.h"
 
-enum { kWidth = 480, kHeight = 640, kFPS = 15, kSeconds = 6 };
+enum { kWidth = 480, kHeight = 640, kFPS = 10, kSeconds = 6 };
 static NSProgress *sg_current;
 
 void SGShaderPortCancelLockClip(void) {
@@ -39,9 +39,9 @@ static BOOL writeMovie(NSURL *url, NSProgress *job, SGPortRenderer *renderer, SG
         (__bridge CFDictionaryRef)attributes, &cache) == kCVReturnSuccess;
     for (int i = 0; i < kFPS * kSeconds && ok; i++) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting &&
-               !job.cancelled && CACurrentMediaTime() < deadline) [NSThread sleepForTimeInterval:.002];
+               !job.cancelled && CACurrentMediaTime() < deadline) [NSThread sleepForTimeInterval:.01];
         if (job.cancelled || CACurrentMediaTime() >= deadline || writer.status != AVAssetWriterStatusWriting ||
-            NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
+            NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) {
             ok = NO;
             break;
         }
@@ -97,7 +97,7 @@ void SGShaderPortLockClip(SGPortShader *shader, SGShaderPortFeed *feed, void (^d
     frame.rate = 1;
     BOOL active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
                   !NSProcessInfo.processInfo.lowPowerModeEnabled &&
-                  NSProcessInfo.processInfo.thermalState < NSProcessInfoThermalStateSerious;
+                  NSProcessInfo.processInfo.thermalState < NSProcessInfoThermalStateFair;
     shader.clipStatus = active ? SGL(@"clover.lock.preparing_clip", @"Preparing clip…") : SGL(@"clover.lock.cache", @"Checking cache…");
     NSProgress *work = sg_current = [NSProgress discreteProgressWithTotalUnitCount:1];
     NSMutableString *key = [NSMutableString stringWithFormat:@"shader-v3:%dx%d:%d:%d\n%@\n%@\n%@\n%g:%d\n%@:%@:%@:%@:%d:%@\n",

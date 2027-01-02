@@ -49,7 +49,8 @@ static const float kHeldZoom = 1.25f;
 static const double kBreathPeriod = 3.5;
 const CFTimeInterval SGRFluidCoverFadeDuration = 0.8;
 enum { kFirstFailureLimit = 3, kAcquireMissLimit = 30 };
-static const double kDrawFramesPerSecond = 30;
+static const double kDrawFramesPerSecond = 24;
+static const double kWarmFramesPerSecond = 15;
 // The blur works on a picture small enough that its Gaussian spans about this many texels: the Music app blurs 160 pt,
 // which leaves nothing finer than tens of points, so a picture of 16 pt texels holds all of it. Drawn a quarter of the
 // drawable as before, a 160 pt blur took 241 taps a texel each way; here about 51 taps fold into 27 reads.
@@ -461,7 +462,8 @@ static id<MTLTexture> target(NSUInteger width, NSUInteger height) {
 @implementation SGRFluidGPULayer {
     id _fromPicture, _toPicture;   // CGImages of the cover
     id<MTLTexture> _from, _to;
-    id<MTLTexture> _copies, _across, _blurred;   // the small picture, its blur's first pass, and the blurred one
+    id<MTLTexture> _copies, _across, _blurred, _inkGrid;   // the small picture, its blur passes, and cached ink readback target
+    BOOL _inkReading;
     float _progress;
     CFTimeInterval _fadeStart, _last;
     double _time;
@@ -518,6 +520,8 @@ static id<MTLTexture> target(NSUInteger width, NSUInteger height) {
         name:UIApplicationWillResignActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resigning)
         name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(thermalChanged)
+        name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     // Hold the work while the player opens or closes, and resume its clock only after the transition has finished.
     SGRObservePlayerTransition(self, ^(id owner) { [owner update]; });
     return self;
@@ -533,12 +537,27 @@ static id<MTLTexture> target(NSUInteger width, NSUInteger height) {
 
 - (void)resigning {
     _resigning = YES;
+    _inkGrid = nil;
     [self update];
 }
 
 - (void)becameActive {
     _resigning = NO;
     [self update];
+}
+
+- (void)thermalChanged {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_link) {
+            float fps = [self targetFPS];
+            self->_link.preferredFrameRateRange = CAFrameRateRangeMake(fminf(15.f, fps), fps, fps);
+        }
+    });
+}
+
+- (float)targetFPS {
+    if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateFair) return (float)kWarmFramesPerSecond;
+    return (float)kDrawFramesPerSecond;
 }
 
 - (BOOL)mayDraw {
@@ -735,7 +754,8 @@ static float easeInOut(float x) {
         SGRFluidTicker *ticker = [SGRFluidTicker new];
         ticker.layer = self;
         _link = [CADisplayLink displayLinkWithTarget:ticker selector:@selector(tick:)];
-        _link.preferredFrameRateRange = CAFrameRateRangeMake(15, 120, kDrawFramesPerSecond);
+        float fps = [self targetFPS];
+        _link.preferredFrameRateRange = CAFrameRateRangeMake(fminf(15.f, fps), fps, fps);
         _last = 0;
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         if (_renderingChanged) _renderingChanged();
@@ -752,7 +772,8 @@ static float easeInOut(float x) {
         return;
     }
     CFTimeInterval now = link.timestamp;
-    if (_acquiring || _firstPending || (_last > 0 && now - _last + 1e-6 < 1.0 / kDrawFramesPerSecond)) return;
+    double fps = [self targetFPS];
+    if (_acquiring || _firstPending || (_last > 0 && now - _last + 1e-6 < 1.0 / fps)) return;
     CFTimeInterval step = _last > 0 ? MIN(0.1, now - _last) : 0;
     _last = now;
     if (_moving) _time += step * _rate;
@@ -772,7 +793,7 @@ static float easeInOut(float x) {
 - (void)acquireFrame {
     if (_acquiring || _firstPending) return;
     _acquiring = YES;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         id<CAMetalDrawable> output = [self nextDrawable];
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_acquiring = NO;
@@ -992,13 +1013,17 @@ static float easeInOut(float x) {
                                       (rect.origin.y - bounds.origin.y) / bounds.size.height,
                                       bounds.size.width / rect.size.width, bounds.size.height / rect.size.height);
     // At minimum blur a cell is wider than sigma. Average 8×8 samples *after* the mesh, grade and shade.
+    if (_inkReading) return NO;
     enum { inkMip = 3 };
-    MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:self.pixelFormat
-        width:kInkColumns << inkMip height:kInkRows << inkMip mipmapped:YES];
-    desc.mipmapLevelCount = inkMip + 1;
-    desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-    desc.storageMode = MTLStorageModeShared;
-    id<MTLTexture> grid = [sDevice newTextureWithDescriptor:desc];
+    if (!_inkGrid) {
+        MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:self.pixelFormat
+            width:kInkColumns << inkMip height:kInkRows << inkMip mipmapped:YES];
+        desc.mipmapLevelCount = inkMip + 1;
+        desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        desc.storageMode = MTLStorageModeShared;
+        _inkGrid = [sDevice newTextureWithDescriptor:desc];
+    }
+    id<MTLTexture> grid = _inkGrid;
     // The same queue orders this read of _blurred before the next frame overwrites it.
     id<MTLCommandBuffer> buffer = [sQueue commandBuffer];
     ShowUniforms show = _lastShow;
@@ -1008,7 +1033,9 @@ static float easeInOut(float x) {
     if (!reduce) return NO;
     [reduce generateMipmapsForTexture:grid];
     [reduce endEncoding];
+    _inkReading = YES;
     NSUInteger revision = _pictureRevision;
+    __weak SGRFluidGPULayer *weakSelf = self;
     [buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
         NSMutableData *rgba = nil;
         if (done.status == MTLCommandBufferStatusCompleted) {
@@ -1023,7 +1050,9 @@ static float easeInOut(float x) {
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(revision == self->_pictureRevision && [self mayDraw] ? rgba.bytes : NULL);
+            SGRFluidGPULayer *layer = weakSelf;
+            if (layer) layer->_inkReading = NO;
+            completion(layer && revision == layer->_pictureRevision && [layer mayDraw] ? rgba.bytes : NULL);
         });
     }];
     [buffer commit];

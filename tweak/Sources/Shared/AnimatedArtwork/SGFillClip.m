@@ -107,7 +107,7 @@ BOOL SGFillClipWriteFrame(NSURL *file, CGImageRef frame, CGSize size, BOOL (^cur
     BOOL ok = adaptor.pixelBufferPool != NULL && (!current || current());
     if (ok) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting && (!current || current()))
-            [NSThread sleepForTimeInterval:0.002];
+            [NSThread sleepForTimeInterval:0.01];
         CVPixelBufferRef buffer = NULL;
         ok = writer.status == AVAssetWriterStatusWriting && (!current || current())
             && CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) == kCVReturnSuccess;

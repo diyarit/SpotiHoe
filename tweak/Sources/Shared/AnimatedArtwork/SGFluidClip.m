@@ -14,7 +14,7 @@ static const CGFloat kSway = 0.35, kDrift = 0.06;
 static const CGFloat kBlurSide = 128, kBlurRadius = 10, kSaturation = 1.5, kBrightness = -0.08, kFieldScale = 0.125;
 static const CGFloat kShadeFrom = 0.55, kShadeAlpha = 0.45;
 static const CGFloat kCoverY = 0.45, kCoverRadius = 0.035, kShadowBlur = 0.08;
-static const int32_t kLoopSeconds = 8, kFPS = 15;
+static const int32_t kLoopSeconds = 6, kFPS = 10;
 enum { kCopies = sizeof(kCopy) / sizeof(kCopy[0]) };
 
 typedef struct {
@@ -155,7 +155,8 @@ static void drawFrame(CGContextRef context, Parts parts, CGSize size, CGFloat co
                                     kCGGradientDrawsAfterEndLocation);
     CGImageRef drawn = CGBitmapContextCreateImage(field);
     if (drawn) {
-        CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+        // The field is an 8x downsampled Gaussian blur; bilinear upscale looks identical and avoids Lanczos CPU burn.
+        CGContextSetInterpolationQuality(context, kCGInterpolationLow);
         CGContextDrawImage(context, (CGRect){CGPointZero, size}, drawn);
         CGImageRelease(drawn);
     }
@@ -198,7 +199,7 @@ BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, 
         return NO;
     }
     NSProcessInfo *process = NSProcessInfo.processInfo;
-    BOOL constrained = process.thermalState >= NSProcessInfoThermalStateSerious || process.lowPowerModeEnabled;
+    BOOL constrained = process.thermalState >= NSProcessInfoThermalStateFair || process.lowPowerModeEnabled;
     int32_t width = (int32_t)round(size.width), height = (int32_t)round(size.height);
     int32_t frames = constrained ? 1 : kLoopSeconds * kFPS;
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
@@ -228,7 +229,7 @@ BOOL SGFluidClipWriteWithCoverScale(NSURL *file, CGImageRef cover, CGSize size, 
     BOOL ok = adaptor.pixelBufferPool != NULL && (!current || current());
     for (int32_t index = 0; index < frames && ok; index++) @autoreleasepool {
         while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting && (!current || current()))
-            [NSThread sleepForTimeInterval:0.002];
+            [NSThread sleepForTimeInterval:0.01];
         CVPixelBufferRef buffer = NULL;
         ok = writer.status == AVAssetWriterStatusWriting && (!current || current())
             && CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer) == kCVReturnSuccess;
